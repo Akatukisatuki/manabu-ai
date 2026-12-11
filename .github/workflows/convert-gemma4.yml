@@ -19,30 +19,53 @@ jobs:
       - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
-          sudo mkdir -p /mnt/work && sudo chown "$USER" /mnt/work
+          sudo mkdir -p /mnt/work /mnt/mlc-llm /mnt/tvm && sudo chown "$USER" /mnt/work /mnt/mlc-llm /mnt/tvm
           df -h / /mnt
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install MLC LLM
+      - name: Build TVM and set up MLC LLM from source
+        env:
+          MLC_LLM_COMMIT: ca6274826acda36fc87c9f40218a8819318ff6bb
         run: |
           set -o pipefail
           mkdir -p status
           {
-            python -m pip install -U pip
-            python -m pip install --pre -U -f https://mlc.ai/wheels mlc-llm-nightly-cpu mlc-ai-nightly-cpu "huggingface_hub>=0.25"
-            python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-            python -m pip install psutil apache-tvm-ffi datasets fastapi "ml_dtypes>=0.5.1" openai pandas prompt_toolkit requests safetensors sentencepiece shortuuid tiktoken tqdm transformers uvicorn
-            git clone --depth 1 https://github.com/mlc-ai/mlc-llm /tmp/mlc-llm
-            SITE=$(python -c "import importlib.util,os;print(os.path.dirname(importlib.util.find_spec('mlc_llm').origin))")
-            if python -c "from mlc_llm.model import MODELS; assert 'gemma4' in MODELS"; then
-              echo "nightly wheel already supports gemma4"
-            else
-              echo "overlaying mlc_llm python sources from main (gemma4 support)"
-              cp -r /tmp/mlc-llm/python/mlc_llm/. "$SITE"/
-            fi
-            python -c "import mlc_llm, tvm; from mlc_llm.model import MODELS; print('mlc_llm ok', tvm.__version__, 'gemma4' in MODELS)"
-          } 2>&1 | tee status/install.log | grep -E "^(mlc_llm ok|nightly|overlaying|ERROR|Successfully installed)|Error" | cut -c1-300
+            set -e
+            sudo apt-get update -q
+            sudo apt-get install -y -q llvm-18-dev libpolly-18-dev zlib1g-dev libxml2-dev libzstd-dev ninja-build
+            # MLC LLM（Gemma 4 対応版）を固定のコミットで取得
+            git init -q /mnt/mlc-llm && cd /mnt/mlc-llm
+            git remote add origin https://github.com/mlc-ai/mlc-llm
+            git fetch -q --depth 1 origin "$MLC_LLM_COMMIT" && git checkout -q FETCH_HEAD
+            TVM_COMMIT=$(git ls-tree HEAD 3rdparty/tvm | awk '{print $3}')
+            echo "tvm commit: $TVM_COMMIT"
+            # その MLC LLM が使う TVM を組み立てる
+            git init -q /mnt/tvm && cd /mnt/tvm
+            git remote add origin https://github.com/mlc-ai/relax
+            git fetch -q --depth 1 origin "$TVM_COMMIT" && git checkout -q FETCH_HEAD
+            git submodule update -q --init --recursive --depth 1 3rdparty/tvm-tirx
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              -DTVM_TIRX_USE_LLVM="llvm-config-18 --ignore-libllvm --link-static" \
+              -DTVM_HIDE_PRIVATE_SYMBOLS=ON -DTVM_TIRX_USE_CUDA=OFF -DTVM_TIRX_USE_METAL=OFF \
+              -DTVM_TIRX_USE_VULKAN=OFF -DTVM_TIRX_USE_OPENCL=OFF -DTVM_USE_CUBLAS=OFF \
+              -DTVM_USE_CUDNN=OFF -DTVM_USE_CUTLASS=OFF
+            cmake --build build --parallel "$(nproc)" | grep -E "FAILED|error:|\[[0-9]+00/" || true
+            test -d build/lib && ls build/lib
+            # Python 側
+            python -m pip install -q -U pip
+            python -m pip install -q ./3rdparty/tvm-tirx/3rdparty/tvm-ffi
+            python -m pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+            python -m pip install -q numpy "ml_dtypes>=0.5.1" safetensors sentencepiece tiktoken transformers tqdm psutil cloudpickle \
+              "huggingface_hub>=0.25" fastapi uvicorn shortuuid openai requests prompt_toolkit pydantic datasets pandas
+            echo "PYTHONPATH=/mnt/tvm/3rdparty/tvm-tirx/python:/mnt/tvm/python:/mnt/mlc-llm/python" >> "$GITHUB_ENV"
+            echo "TVM_TIRX_LIBRARY_PATH=/mnt/tvm/build/lib" >> "$GITHUB_ENV"
+            echo "TVM_LIBRARY_PATH=/mnt/tvm/build/lib" >> "$GITHUB_ENV"
+            echo "SKIP_LOADING_MLCLLM_SO=1" >> "$GITHUB_ENV"
+            export PYTHONPATH=/mnt/tvm/3rdparty/tvm-tirx/python:/mnt/tvm/python:/mnt/mlc-llm/python TVM_TIRX_LIBRARY_PATH=/mnt/tvm/build/lib TVM_LIBRARY_PATH=/mnt/tvm/build/lib SKIP_LOADING_MLCLLM_SO=1
+            cd /
+            python -c "import tvm, mlc_llm; from mlc_llm.model import MODELS; print('mlc_llm ok', tvm.__version__, 'gemma4' in MODELS)"
+          } 2>&1 | tee status/install.log | grep -E "mlc_llm ok|tvm commit|FAILED|error:|Error|00/" | cut -c1-300
       - name: Convert and upload
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}

@@ -47,7 +47,7 @@ print("official files:", sorted(p.name for p in official.iterdir()))
 
 # 3. 変換
 out = work / "out"
-cmd = ["mlc_llm", "convert_weight", str(src), "--quantization", req["quantization"], "-o", str(out)]
+cmd = [sys.executable, "-m", "mlc_llm", "convert_weight", str(src), "--quantization", req["quantization"], "-o", str(out)]
 print("run:", " ".join(cmd), flush=True)
 r = subprocess.run(cmd)
 if r.returncode != 0:
