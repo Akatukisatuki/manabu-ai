@@ -63,6 +63,8 @@ jobs:
             # Python 側
             python -m pip install -q -U pip
             python -m pip install -q ./3rdparty/tvm-tirx/3rdparty/tvm-ffi
+            # 重みの圧縮処理を CPU で実行するための部品（tvm-ffi は入れ替えない）
+            python -m pip install -q --no-deps apache-tvm-ffi-orcjit==0.1.2
             python -m pip install -q torch --index-url https://download.pytorch.org/whl/cpu
             python -m pip install -q numpy "ml_dtypes>=0.5.1" safetensors sentencepiece tiktoken transformers tqdm psutil cloudpickle \
               "huggingface_hub>=0.25" fastapi uvicorn shortuuid openai requests prompt_toolkit pydantic datasets pandas
