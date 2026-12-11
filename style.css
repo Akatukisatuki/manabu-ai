@@ -43,6 +43,11 @@ main{flex:1;min-height:0;max-width:1000px;width:100%;margin:0 auto;display:flex}
 .bar i{display:block;height:100%;width:0;background:var(--blue);transition:width .3s}
 .chips{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 8px}
 .chip{border:2px solid var(--ink);background:none;color:var(--ink);border-radius:999px;padding:6px 14px;font:inherit;font-size:14px;min-height:40px}
+.learnbar{padding:0 12px 6px;display:flex}
+.lt{font:inherit;font-size:13px;min-height:36px;padding:0 12px;border-radius:999px;border:2px solid var(--green);background:none;color:var(--ink);font-weight:700}
+.lt::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);margin-right:6px;vertical-align:1px}
+.lt[aria-pressed=true]{border-color:var(--rule);color:var(--mute)}
+.lt[aria-pressed=true]::before{background:var(--mute)}
 form.in{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:2px solid var(--ink)}
 textarea,input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:2px solid var(--rule);border-radius:12px;padding:10px 12px;width:100%}
 textarea{flex:1;resize:none;max-height:140px}

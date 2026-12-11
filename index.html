@@ -39,6 +39,7 @@
       <div class="prog" id="prog" hidden><div class="bar"><i id="progBar"></i></div><p id="progText" class="hint"></p></div>
     </div>
     <div class="chips" id="chips"></div>
+    <div class="learnbar"><button class="lt" id="learnToggle" type="button" aria-pressed="false">学習オン</button></div>
     <form class="in" id="form">
       <label for="text" class="sr">メッセージ</label>
       <textarea id="text" rows="1" placeholder="メッセージを入力"></textarea>
@@ -66,7 +67,7 @@
   <section class="view" id="view-settings" hidden>
     <div class="pad narrow">
       <h2>学習</h2>
-      <label class="toggle"><input type="checkbox" id="pause"> 学習を一時停止する</label>
+      <label class="toggle"><input type="checkbox" id="pause"> 学習しない（会話画面のボタンと同じです）</label>
 
       <h2>AI本体</h2>
       <p class="hint" id="modelNow">まだ読み込んでいません。</p>

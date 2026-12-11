@@ -16,10 +16,13 @@ const LINES = [
 const LK = Object.fromEntries(LINES.map((l) => [l.k, l]));
 // base: WebLLM のモデル名（q4f16_1 / q4f32_1 は端末に合わせて付ける）
 const MODELS = [
-  { base: "Qwen3.5-2B", name: "標準（おすすめ）", note: "賢さと速さのバランスがよいAIです。", think: true, sys: true },
-  { base: "gemma-2-2b-jpn-it", name: "日本語重視", note: "日本語向けに調整されたAIです。言葉は自然ですが、事実の抽出はやや苦手です。", think: false, sys: false },
-  { base: "Qwen3.5-0.8B", name: "軽量", note: "いちばん軽くて速いAIです。そのぶん単純な受け答えになります。", think: true, sys: true },
-  { base: "Qwen3.5-4B", name: "高性能", note: "いちばん賢いAIですが重く、端末によっては動きません。", think: true, sys: true },
+  { base: "Qwen3.5-2B", name: "標準（Qwen3.5 2B）", note: "Alibaba（中国）製。日本語が自然で、賢さと速さのバランスがよいAIです。中国の政治の話題では偏りがあります。", think: true, sys: true },
+  { base: "gemma-4-E2B-it", name: "ふだん使い（Gemma 4）", note: "Google（米国）製の最新世代。多言語に強く、日本語も得意です。成人向けの話題には慎重です。", think: false, sys: false },
+  { base: "Ministral-3-3B-Instruct-2512-BF16", name: "制限ゆるめ（Ministral 3）", note: "Mistral AI（フランス）製。日本語はそこそこで、断ることが比較的少ないAIです。", think: false, sys: true },
+  { base: "Hermes-3-Llama-3.2-3B", name: "断られにくさ重視（Hermes 3）", note: "Nous Research（米国）製。指示に素直で断ることが少ないAIですが、日本語はぎこちなくなります。", think: false, sys: true },
+  { base: "gemma-2-2b-jpn-it", name: "日本語重視・軽め（Gemma 2 JPN）", note: "Google製の日本語向けAIです。言葉は自然ですが、事実の抽出はやや苦手です。", think: false, sys: false },
+  { base: "Qwen3.5-0.8B", name: "軽量（Qwen3.5 0.8B）", note: "いちばん軽くて速いAIです。そのぶん単純な受け答えになります。", think: true, sys: true },
+  { base: "Qwen3.5-4B", name: "高性能（Qwen3.5 4B）", note: "いちばん賢いAIですが重く、端末によっては動きません。", think: true, sys: true },
 ];
 const GREET = "こんにちは。話しながら、あなたのことを少しずつ覚えていきます。覚えたことは「路線図」タブに載り、いつでも直したり消したりできます。\nまずは、呼ばれたい名前や最近夢中になっていることを教えてください。";
 const CHIPS = ["自己紹介をさせて", "私に質問して", "私について何を知ってる？", "もっと短く答えて"];
@@ -393,7 +396,13 @@ $("text").addEventListener("input", grow);
 $("chips").addEventListener("click", (e) => { const b = e.target.closest(".chip"); if (b) send(b.textContent); });
 
 /* ---------- 設定 ---------- */
-$("pause").addEventListener("change", (e) => ls.set("manabu.paused", e.target.checked));
+function learnUI() {
+  const off = $("pause").checked;
+  $("learnToggle").textContent = off ? "学習オフ：この会話は記録しません" : "学習オン";
+  $("learnToggle").setAttribute("aria-pressed", String(off));
+}
+$("pause").addEventListener("change", (e) => { ls.set("manabu.paused", e.target.checked); learnUI(); });
+$("learnToggle").addEventListener("click", () => { $("pause").checked = !$("pause").checked; ls.set("manabu.paused", $("pause").checked); learnUI(); });
 $("clearChat").addEventListener("click", () => { msgs = []; saveChat(); renderChat(); $("ioMsg").textContent = "会話の履歴を消しました。学んだことは残っています。"; });
 $("forget").addEventListener("click", () => { $("confirm").hidden = false; $("no").focus(); });
 $("no").addEventListener("click", () => { $("confirm").hidden = true; });
@@ -445,6 +454,7 @@ function mockEngine() {
 
 /* ---------- 起動 ---------- */
 fillModelSelects();
+learnUI();
 renderChat();
 renderAll();
 route();
