@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://raw.githubusercontent.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1116" media="(prefers-color-scheme: dark)">
+<title>あなたを学ぶAI</title>
+<meta name="description" content="スマホの中だけで動き、会話からあなたのことを学ぶAI。">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>あなたを学ぶAI</h1>
+  <p id="engineState" class="state">AI未準備</p>
+</header>
+
+<nav class="tabs" role="tablist">
+  <a href="#chat" role="tab" data-tab="chat">会話</a>
+  <a href="#map" role="tab" data-tab="map">路線図</a>
+  <a href="#settings" role="tab" data-tab="settings">設定</a>
+</nav>
+
+<main>
+  <!-- 会話 -->
+  <section class="view" id="view-chat">
+    <div class="log" id="log" aria-live="polite"></div>
+    <div class="setup" id="setup" hidden>
+      <h2>AIを準備する</h2>
+      <p id="setupNote">初回だけAI本体をダウンロードします（Wi-Fi推奨）。2回目からは通信なしで動きます。</p>
+      <label for="modelSel" class="lbl">使うAI</label>
+      <select id="modelSel"></select>
+      <p class="hint" id="modelHint"></p>
+      <button class="btn wide" id="loadBtn" type="button">準備を始める</button>
+      <div class="prog" id="prog" hidden><div class="bar"><i id="progBar"></i></div><p id="progText" class="hint"></p></div>
+    </div>
+    <div class="chips" id="chips"></div>
+    <form class="in" id="form">
+      <label for="text" class="sr">メッセージ</label>
+      <textarea id="text" rows="1" placeholder="メッセージを入力"></textarea>
+      <button class="btn" id="send" type="submit">送信</button>
+    </form>
+  </section>
+
+  <!-- 路線図 -->
+  <section class="view" id="view-map" hidden>
+    <div class="pad">
+      <div class="fig" id="map"><svg role="img" aria-label="学んだことの路線図"></svg></div>
+      <p class="hint" id="count"></p>
+      <div class="cols" id="cols"></div>
+      <form class="add" id="addform">
+        <label for="addline" class="sr">路線</label>
+        <select id="addline"></select>
+        <label for="addtext" class="sr">覚えてほしいこと</label>
+        <input id="addtext" placeholder="自分で書いて覚えさせる（例：朝はコーヒー派）" maxlength="200">
+        <button class="btn" type="submit">追加</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- 設定 -->
+  <section class="view" id="view-settings" hidden>
+    <div class="pad narrow">
+      <h2>学習</h2>
+      <label class="toggle"><input type="checkbox" id="pause"> 学習を一時停止する</label>
+
+      <h2>AI本体</h2>
+      <p class="hint" id="modelNow">まだ読み込んでいません。</p>
+      <label for="modelSel2" class="lbl">使うAIを変える</label>
+      <select id="modelSel2"></select>
+      <div class="row">
+        <button class="ghost" id="switchModel" type="button">このAIに切り替える</button>
+        <button class="ghost danger" id="delModel" type="button">ダウンロード済みのAIを削除</button>
+      </div>
+      <p class="hint" id="storageInfo"></p>
+
+      <h2>バックアップ</h2>
+      <p class="hint">学んだことはこの端末のブラウザの中だけにあります。機種変更やほかの端末で使うときは、書き出して読み込んでください。</p>
+      <div class="row">
+        <button class="ghost" id="exportBtn" type="button">学んだことを書き出す</button>
+        <label class="ghost filebtn">読み込む<input type="file" id="importFile" accept="application/json,.json" hidden></label>
+      </div>
+      <p class="hint" id="ioMsg"></p>
+
+      <h2>消去</h2>
+      <div class="row">
+        <button class="ghost" id="clearChat" type="button">会話の履歴を消す</button>
+        <button class="ghost danger" id="forget" type="button">学んだことをすべて忘れる</button>
+      </div>
+      <div class="confirm" id="confirm" hidden>
+        <p>本当にすべて忘れますか？ 元に戻せません。</p>
+        <div class="row"><button class="btn red" id="yes" type="button">忘れる</button><button class="ghost" id="no" type="button">やめる</button></div>
+      </div>
+
+      <h2>プライバシー</h2>
+      <p class="hint">会話も学んだことも、この端末の外へは送りません。通信するのは、AI本体を配布元（Hugging Face）からダウンロードするときだけです。</p>
+    </div>
+  </section>
+</main>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

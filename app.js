@@ -1,0 +1,469 @@
+// あなたを学ぶAI —— スマホの中だけで動き、会話から使う人のことを学ぶAI。
+// 通信するのは AI 本体のダウンロード（Hugging Face と GitHub の配布ファイル）だけです。
+// 会話と学んだことは、このブラウザの localStorage の中だけに保存します。
+import * as webllm from "./vendor/web-llm.js";
+
+const MOCK = new URLSearchParams(location.search).has("mock"); // 画面確認用の仮のAI
+
+/* ---------- 定数 ---------- */
+const LINES = [
+  { k: "basic", n: "基本", full: "基本情報", c: "var(--blue)", t: "#fff" },
+  { k: "likes", n: "好み", full: "好きなこと・好み", c: "var(--red)", t: "#fff" },
+  { k: "work", n: "仕事", full: "仕事・学び", c: "var(--green)", t: "#fff" },
+  { k: "goals", n: "目標", full: "目標・関心", c: "var(--amber)", t: "#111" },
+  { k: "style", n: "話し方", full: "話し方の好み", c: "var(--ink)", t: "var(--bg)" },
+];
+const LK = Object.fromEntries(LINES.map((l) => [l.k, l]));
+// base: WebLLM のモデル名（q4f16_1 / q4f32_1 は端末に合わせて付ける）
+const MODELS = [
+  { base: "Qwen3.5-2B", name: "標準（おすすめ）", note: "賢さと速さのバランスがよいAIです。", think: true, sys: true },
+  { base: "gemma-2-2b-jpn-it", name: "日本語重視", note: "日本語向けに調整されたAIです。言葉は自然ですが、事実の抽出はやや苦手です。", think: false, sys: false },
+  { base: "Qwen3.5-0.8B", name: "軽量", note: "いちばん軽くて速いAIです。そのぶん単純な受け答えになります。", think: true, sys: true },
+  { base: "Qwen3.5-4B", name: "高性能", note: "いちばん賢いAIですが重く、端末によっては動きません。", think: true, sys: true },
+];
+const GREET = "こんにちは。話しながら、あなたのことを少しずつ覚えていきます。覚えたことは「路線図」タブに載り、いつでも直したり消したりできます。\nまずは、呼ばれたい名前や最近夢中になっていることを教えてください。";
+const CHIPS = ["自己紹介をさせて", "私に質問して", "私について何を知ってる？", "もっと短く答えて"];
+
+/* ---------- 小道具 ---------- */
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const ls = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const stripThink = (s) => s.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trimStart();
+const newId = () => "f" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+/* ---------- 状態 ---------- */
+let facts = ls.get("manabu.facts.v1", []);
+let msgs = ls.get("manabu.chat.v1", []);
+let engine = null, loadedId = null, busy = false, f16 = true, gpuOk = null;
+const fresh = new Set();
+$("pause").checked = !!ls.get("manabu.paused", false);
+
+const saveFacts = () => ls.set("manabu.facts.v1", facts);
+const saveChat = () => ls.set("manabu.chat.v1", msgs.slice(-80).map((m) => ({ role: m.role, content: m.content, learned: m.learned })));
+const modelOf = (base) => MODELS.find((m) => m.base === base) || MODELS[0];
+const modelId = (m) => `${m.base}-${f16 ? "q4f16_1" : "q4f32_1"}-MLC`;
+const vramOf = (id) => webllm.prebuiltAppConfig.model_list.find((x) => x.model_id === id)?.vram_required_MB;
+
+/* ---------- タブ ---------- */
+function route() {
+  const t = ["chat", "map", "settings"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "chat";
+  for (const v of ["chat", "map", "settings"]) $("view-" + v).hidden = v !== t;
+  document.querySelectorAll(".tabs a").forEach((a) => a.setAttribute("aria-selected", a.dataset.tab === t));
+  if (t === "map") draw();
+  if (t === "settings") storageInfo();
+}
+addEventListener("hashchange", route);
+
+/* ---------- 路線図 ---------- */
+const svg = $("map").querySelector("svg");
+const byLine = (k) => facts.filter((f) => f.line === k).sort((a, b) => (a.at || 0) - (b.at || 0));
+function draw() {
+  const W = svg.clientWidth, H = svg.clientHeight;
+  if (!W || !H) return;
+  const nar = W < 520, top = nar ? 62 : 74, gap = (H - top - 16) / LINES.length, cw = nar ? 44 : 54, cx = 8;
+  const ys = LINES.map((_, i) => top + gap * i + gap / 2);
+  const y0 = ys[0] - 24, y1 = ys[ys.length - 1] + 24;
+  let s = "";
+  LINES.forEach((l, i) => {
+    const y = ys[i], list = byLine(l.k), x0 = cx + cw;
+    s += `<line x1="${x0}" y1="${y}" x2="${W - 10}" y2="${y}" stroke="${l.c}" stroke-width="${nar ? 6 : 8}" stroke-linecap="round" ${list.length ? "" : 'stroke-dasharray="2 14" opacity=".45"'}/>`;
+    const pw = l.n.length * 14 + 20, px = x0 + 8;
+    s += `<rect x="${px}" y="${y - 12}" width="${pw}" height="24" rx="12" fill="${l.c}"/><text x="${px + pw / 2}" y="${y + 5}" text-anchor="middle" font-size="13" font-weight="800" fill="${l.t}">${esc(l.n)}</text>`;
+    const sx = px + pw + 22, step = nar ? 34 : 42, room = W - 10 - (nar ? 54 : 78) - sx, max = Math.max(1, Math.floor(room / step) + 1);
+    if (!list.length) { s += `<text x="${sx}" y="${y + 5}" font-size="13" fill="var(--mute)" stroke="var(--bg)" stroke-width="8" paint-order="stroke" stroke-linejoin="round">未開通</text>`; return; }
+    let shown = list, more = 0;
+    if (list.length > max) { shown = list.slice(-(max - 1)); more = list.length - shown.length; }
+    let x = sx;
+    if (more) { s += `<circle cx="${x}" cy="${y}" r="11" fill="${l.c}"/><text x="${x}" y="${y + 4}" text-anchor="middle" font-size="11" font-weight="800" fill="${l.t}">+${more}</text>`; x += step; }
+    for (const f of shown) {
+      const lab = (f.short || f.text || "").slice(0, nar ? 6 : 9);
+      s += `<g class="st${fresh.has(f.id) ? " new" : ""}" data-id="${esc(f.id)}" tabindex="0" role="button" aria-label="${esc(f.text)}"><title>${esc(f.text)}</title><circle cx="${x}" cy="${y}" r="7" fill="var(--bg)" stroke="var(--ink)" stroke-width="3"/><text x="${x + 4}" y="${y - 14}" transform="rotate(-40 ${x + 4} ${y - 14})" font-size="${nar ? 11 : 12.5}" fill="var(--ink)">${esc(lab)}</text></g>`;
+      x += step;
+    }
+  });
+  s += `<rect x="${cx}" y="${y0}" width="${cw}" height="${y1 - y0}" rx="${cw / 2}" fill="var(--bg)" stroke="var(--ink)" stroke-width="4"/>`;
+  const mid = (y0 + y1) / 2;
+  [..."あなた"].forEach((ch, i) => { s += `<text x="${cx + cw / 2}" y="${mid - 30 + i * 24}" text-anchor="middle" font-size="${nar ? 17 : 20}" font-weight="800" fill="var(--ink)">${ch}</text>`; });
+  s += `<text x="${cx + cw / 2}" y="${mid + 60}" text-anchor="middle" font-size="13" font-weight="800" fill="var(--mute)">${facts.length}駅</text>`;
+  svg.innerHTML = s;
+}
+const mapRO = new ResizeObserver(draw);
+mapRO.observe(svg);
+function jumpTo(id) {
+  const li = document.querySelector(`li[data-id="${CSS.escape(id)}"]`);
+  if (!li) return;
+  li.scrollIntoView({ block: "center" });
+  li.classList.remove("flash"); void li.offsetWidth; li.classList.add("flash");
+}
+svg.addEventListener("click", (e) => { const g = e.target.closest(".st"); if (g) jumpTo(g.dataset.id); });
+svg.addEventListener("keydown", (e) => { const g = e.target.closest(".st"); if (g && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); jumpTo(g.dataset.id); } });
+
+/* ---------- 一覧 ---------- */
+let editing = null;
+function renderList() {
+  $("cols").innerHTML = LINES.map((l) => {
+    const list = byLine(l.k);
+    const items = list.length ? list.map((f) => editing === f.id
+      ? `<li data-id="${esc(f.id)}"><input data-edit="${esc(f.id)}" value="${esc(f.text)}" maxlength="200" aria-label="内容を編集"><span class="acts"><button type="button" data-save="${esc(f.id)}">保存</button><button type="button" data-cancel="1">やめる</button></span></li>`
+      : `<li data-id="${esc(f.id)}"><span>${esc(f.text)}</span><span class="acts"><button type="button" data-ed="${esc(f.id)}">編集</button><button type="button" data-del="${esc(f.id)}">削除</button></span></li>`).join("")
+      : '<li class="empty">まだありません</li>';
+    return `<div class="col" style="--c:${l.c}"><h3><span class="dot" style="background:${l.c}"></span>${esc(l.full)}<small>${list.length}</small></h3><ul>${items}</ul></div>`;
+  }).join("");
+  $("count").textContent = facts.length ? `${facts.length}件のことを学んでいます。駅を押すと下の一覧へ移動します。` : "まだ何も学んでいません。会話するか、下の欄から追加してください。";
+  const inp = document.querySelector("[data-edit]");
+  if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+}
+function renderAll() { draw(); renderList(); }
+$("addline").innerHTML = LINES.map((l) => `<option value="${l.k}">${esc(l.full)}</option>`).join("");
+$("cols").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.ed) { editing = b.dataset.ed; renderList(); }
+  else if (b.dataset.cancel) { editing = null; renderList(); }
+  else if (b.dataset.save) saveEdit(b.dataset.save);
+  else if (b.dataset.del) { facts = facts.filter((f) => f.id !== b.dataset.del); saveFacts(); renderAll(); }
+});
+$("cols").addEventListener("keydown", (e) => {
+  const id = e.target.dataset?.edit;
+  if (!id) return;
+  if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); saveEdit(id); }
+  if (e.key === "Escape") { editing = null; renderList(); }
+});
+function saveEdit(id) {
+  const v = document.querySelector(`[data-edit="${CSS.escape(id)}"]`)?.value.trim();
+  editing = null;
+  const f = facts.find((x) => x.id === id);
+  if (f && v) { f.text = v; f.short = v.slice(0, 9); saveFacts(); }
+  renderAll();
+}
+function addFact({ line, text, short, src }) {
+  const id = newId();
+  facts.push({ id, line, text, short: short || text.slice(0, 9), at: Date.now(), src: src || "ai" });
+  fresh.add(id); setTimeout(() => fresh.delete(id), 8000);
+  saveFacts();
+}
+$("addform").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const t = $("addtext").value.trim();
+  if (!t) return;
+  $("addtext").value = "";
+  addFact({ line: $("addline").value, text: t.slice(0, 120), src: "manual" });
+  renderAll();
+});
+
+/* ---------- 会話の表示 ---------- */
+function renderChat() {
+  let h = `<div class="msg assistant">${esc(GREET)}</div>`;
+  msgs.forEach((m, i) => {
+    h += `<div class="msg ${m.role}" data-i="${i}">${esc(m.content || "考えています…")}</div>`;
+    if (m.learned?.length) h += `<div class="learned">${m.learned.map((k) => `<span class="dot" style="background:${LK[k]?.c || "var(--mute)"}"></span>`).join("")}${m.learned.length}件を学びました</div>`;
+    if (m.learning) h += `<div class="learned">学習中…</div>`;
+  });
+  $("log").innerHTML = h;
+  $("log").scrollTop = $("log").scrollHeight;
+  $("chips").innerHTML = engine && msgs.length < 2 ? CHIPS.map((c) => `<button class="chip" type="button">${esc(c)}</button>`).join("") : "";
+  $("send").disabled = busy || !engine;
+  $("setup").hidden = !!engine;
+}
+function setState(t, ok) { $("engineState").textContent = t; $("engineState").classList.toggle("ok", !!ok); }
+
+/* ---------- AI本体 ---------- */
+function fillModelSelects() {
+  const opts = MODELS.map((m) => {
+    const mb = vramOf(modelId(m));
+    return `<option value="${m.base}">${esc(m.name)}${mb ? `（目安 ${(mb / 1024).toFixed(1)}GB）` : ""}</option>`;
+  }).join("");
+  $("modelSel").innerHTML = opts;
+  $("modelSel2").innerHTML = opts;
+  const cur = ls.get("manabu.model", MODELS[0].base);
+  $("modelSel").value = cur; $("modelSel2").value = cur;
+  modelHint();
+}
+function modelHint() { $("modelHint").textContent = modelOf($("modelSel").value).note; }
+$("modelSel").addEventListener("change", modelHint);
+
+async function checkGPU() {
+  if (MOCK) { gpuOk = true; return true; }
+  try {
+    if (!navigator.gpu) throw 0;
+    const a = await navigator.gpu.requestAdapter();
+    if (!a) throw 0;
+    f16 = a.features.has("shader-f16");
+    gpuOk = true;
+  } catch { gpuOk = false; }
+  return gpuOk;
+}
+
+async function loadModel(base) {
+  if (busy) return;
+  const m = modelOf(base), id = modelId(m);
+  busy = true;
+  $("loadBtn").disabled = true; $("switchModel").disabled = true;
+  $("prog").hidden = false; $("progBar").style.width = "0%";
+  setState("AIを準備中…");
+  try { await navigator.storage?.persist?.(); } catch {}
+  try {
+    if (engine) { try { await engine.unload(); } catch {} engine = null; renderChat(); }
+    if (MOCK) {
+      for (let p = 0; p <= 1; p += 0.25) { progress({ progress: p, text: "仮のAIを準備中" }); await new Promise((r) => setTimeout(r, 120)); }
+      engine = mockEngine();
+    } else {
+      engine = await webllm.CreateWebWorkerMLCEngine(
+        new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
+        id,
+        { initProgressCallback: progress },
+      );
+    }
+    loadedId = id;
+    ls.set("manabu.model", m.base);
+    ls.set("manabu.ready", m.base);
+    setState(`${m.name}で動作中`, true);
+    $("modelNow").textContent = `いまは「${m.name}」（${id}）を使っています。`;
+  } catch (e) {
+    engine = null;
+    const msg = String(e?.message || e);
+    setState("AIを準備できませんでした");
+    $("progText").textContent = /memory|OOM|allocat|buffer/i.test(msg)
+      ? "メモリが足りず読み込めませんでした。ほかのアプリを閉じるか、軽いAIを選んでください。"
+      : /fetch|network|Failed to load|NetworkError/i.test(msg)
+        ? "ダウンロードに失敗しました。通信状態を確認して、もう一度お試しください。"
+        : "読み込みに失敗しました：" + msg.slice(0, 160);
+  } finally {
+    busy = false;
+    $("loadBtn").disabled = false; $("switchModel").disabled = false;
+    if (engine) $("prog").hidden = true;
+    renderChat();
+  }
+}
+function progress(r) {
+  const p = Math.max(0, Math.min(1, r.progress || 0));
+  $("progBar").style.width = (p * 100).toFixed(1) + "%";
+  const t = String(r.text || "");
+  const m = t.match(/(\d+)MB fetched/);
+  $("progText").textContent = m ? `ダウンロード中… ${m[1]}MB（${Math.round(p * 100)}%）` : /cache|Loading model from cache/i.test(t) ? `端末からAIを読み込み中…（${Math.round(p * 100)}%）` : `準備中…（${Math.round(p * 100)}%）`;
+}
+$("loadBtn").addEventListener("click", () => loadModel($("modelSel").value));
+$("switchModel").addEventListener("click", () => { $("modelSel").value = $("modelSel2").value; location.hash = "#chat"; loadModel($("modelSel2").value); });
+$("delModel").addEventListener("click", async () => {
+  const m = modelOf($("modelSel2").value), id = modelId(m);
+  if (loadedId === id && engine) { try { await engine.unload(); } catch {} engine = null; loadedId = null; setState("AI未準備"); renderChat(); }
+  try { await webllm.deleteModelAllInfoInCache(id); $("modelNow").textContent = `「${m.name}」のダウンロード済みデータを削除しました。`; } catch { $("modelNow").textContent = "削除できませんでした。"; }
+  if (ls.get("manabu.ready", "") === m.base) ls.set("manabu.ready", "");
+  storageInfo();
+});
+async function storageInfo() {
+  try {
+    const e = await navigator.storage.estimate();
+    const persisted = await navigator.storage.persisted?.();
+    $("storageInfo").textContent = `この端末で使用中：約${(e.usage / 1024 ** 3).toFixed(2)}GB` + (persisted ? "（自動では消されない設定です）" : "");
+  } catch { $("storageInfo").textContent = ""; }
+}
+
+/* ---------- 会話と学習 ---------- */
+function factsText(limit = 40) {
+  if (!facts.length) return "（まだ何もない）";
+  const recent = [...facts].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, limit);
+  return LINES.map((l) => {
+    const list = recent.filter((f) => f.line === l.k);
+    return list.length ? `【${l.full}】` + list.map((f) => f.text).join("／") : "";
+  }).filter(Boolean).join("\n");
+}
+function history(maxChars = 1600) {
+  const out = [];
+  let n = 0;
+  for (let i = msgs.length - 1; i >= 0 && out.length < 8; i--) {
+    const m = msgs[i];
+    if ((m.role !== "user" && m.role !== "assistant") || !m.content) continue;
+    n += m.content.length;
+    if (n > maxChars && out.length) break;
+    out.unshift({ role: m.role, content: m.content.slice(0, 600) });
+  }
+  while (out.length && out[0].role !== "user") out.shift();
+  return out;
+}
+function buildMessages(sysText, hist, m) {
+  if (m.sys) return [{ role: "system", content: sysText }, ...hist];
+  const h = hist.map((x) => ({ ...x }));
+  h[0].content = sysText + "\n\n" + h[0].content; // system を使えないAIは最初の発言に含める
+  return h;
+}
+function reqExtra(m, req) { if (m.think) req.extra_body = { enable_thinking: false }; return req; }
+
+async function send(text) {
+  text = text.trim();
+  if (busy || !text || !engine) return;
+  busy = true;
+  const m = modelOf(ls.get("manabu.model", MODELS[0].base));
+  const prevAI = [...msgs].reverse().find((x) => x.role === "assistant")?.content || "";
+  msgs.push({ role: "user", content: text });
+  const ai = { role: "assistant", content: "" };
+  msgs.push(ai);
+  renderChat();
+  const sys = `あなたは、使う人のことを会話から学び、その人に合わせて手助けするパーソナルAIです。日本語で、自然で温かく、簡潔に話してください。
+次は、この人について学んだことです。関係があるときだけ自然に活かしてください。「話し方の好み」は必ず守ってください。知らないことは決めつけずに尋ねてください。
+ときどき、この人をもっと知るための質問を1つだけ添えてください。
+
+# この人について学んだこと
+${factsText()}`;
+  const node = () => $("log").querySelector(`.msg[data-i="${msgs.length - 1}"]`);
+  try {
+    const stream = await engine.chat.completions.create(reqExtra(m, { messages: buildMessages(sys, history(), m), stream: true, temperature: 0.7, max_tokens: 600 }));
+    let raw = "";
+    for await (const c of stream) {
+      raw += c.choices?.[0]?.delta?.content || "";
+      ai.content = stripThink(raw);
+      const n = node();
+      if (n) { n.textContent = ai.content || "考えています…"; $("log").scrollTop = $("log").scrollHeight; }
+    }
+    ai.content = stripThink(raw).trim() || "（うまく返事ができませんでした）";
+  } catch (e) {
+    ai.role = "note";
+    ai.content = "返事を作れませんでした。もう一度送ってみてください。（" + String(e?.message || e).slice(0, 80) + "）";
+    busy = false; saveChat(); renderChat(); return;
+  }
+  saveChat();
+  if ($("pause").checked) { busy = false; renderChat(); return; }
+  ai.learning = true;
+  renderChat();
+  try { await learn(text, prevAI, ai, m); } catch {}
+  ai.learning = false;
+  busy = false;
+  saveChat();
+  renderChat();
+}
+
+const SCHEMA = JSON.stringify({
+  type: "object",
+  properties: {
+    facts: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { line: { type: "string", enum: LINES.map((l) => l.k) }, text: { type: "string" }, short: { type: "string" } },
+        required: ["line", "text", "short"],
+      },
+    },
+  },
+  required: ["facts"],
+});
+async function learn(userText, prevAI, ai, m) {
+  const prompt = `ユーザーの発言から、ユーザー本人についての「今後も役立つ事実」を取り出してJSONで返してください。
+line の意味: basic=名前・呼び名・住む地域・家族など, likes=好きなこと・好み, work=仕事・学校・スキル, goals=目標・関心・取り組み中のこと, style=AIへの話し方の希望（長さ・口調など）
+ルール:
+- ユーザー本人が言ったことだけ。AIの発言や質問は事実にしない。
+- すでに知っている事実と同じものは入れない。
+- 健康・宗教・政治・正確な住所・電話番号・お金の情報は入れない。
+- text は短い日本語の一文、short は9文字以内の短い名前。
+- 事実がなければ {"facts":[]}。
+例: 発言「猫を2匹飼ってて、仕事はエンジニアです」→ {"facts":[{"line":"likes","text":"猫を2匹飼っている","short":"猫2匹"},{"line":"work","text":"エンジニアとして働いている","short":"エンジニア"}]}
+
+すでに知っている事実:
+${factsText(30)}
+
+${prevAI ? `直前のAIの発言: ${prevAI.slice(0, 200)}\n` : ""}ユーザーの発言: ${userText.slice(0, 800)}`;
+  const res = await engine.chat.completions.create(reqExtra(m, {
+    messages: [{ role: "user", content: prompt }],
+    response_format: { type: "json_object", schema: SCHEMA },
+    temperature: 0, max_tokens: 400,
+  }));
+  let out;
+  try { out = JSON.parse(stripThink(res.choices?.[0]?.message?.content || "{}")); } catch { return; }
+  const seen = new Set(facts.map((f) => f.text.replace(/\s/g, "")));
+  const got = [];
+  for (const a of (Array.isArray(out?.facts) ? out.facts : []).slice(0, 5)) {
+    const t = typeof a?.text === "string" ? a.text.trim().slice(0, 120) : "";
+    if (!t || !LK[a.line] || seen.has(t.replace(/\s/g, ""))) continue;
+    seen.add(t.replace(/\s/g, ""));
+    addFact({ line: a.line, text: t, short: String(a.short || t).trim().slice(0, 9) });
+    got.push(a.line);
+  }
+  if (got.length) { ai.learned = got; renderAll(); }
+}
+
+$("form").addEventListener("submit", (e) => { e.preventDefault(); const t = $("text").value; $("text").value = ""; grow(); send(t); });
+$("text").addEventListener("keydown", (e) => {
+  // スマホではEnterで改行、PCではEnterで送信
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(hover:hover) and (pointer:fine)").matches) { e.preventDefault(); $("form").requestSubmit(); }
+});
+function grow() { const t = $("text"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 4, 140) + "px"; }
+$("text").addEventListener("input", grow);
+$("chips").addEventListener("click", (e) => { const b = e.target.closest(".chip"); if (b) send(b.textContent); });
+
+/* ---------- 設定 ---------- */
+$("pause").addEventListener("change", (e) => ls.set("manabu.paused", e.target.checked));
+$("clearChat").addEventListener("click", () => { msgs = []; saveChat(); renderChat(); $("ioMsg").textContent = "会話の履歴を消しました。学んだことは残っています。"; });
+$("forget").addEventListener("click", () => { $("confirm").hidden = false; $("no").focus(); });
+$("no").addEventListener("click", () => { $("confirm").hidden = true; });
+$("yes").addEventListener("click", () => { facts = []; saveFacts(); $("confirm").hidden = true; renderAll(); $("ioMsg").textContent = "学んだことをすべて消しました。"; });
+$("exportBtn").addEventListener("click", () => {
+  const d = new Date(), p = (n) => String(n).padStart(2, "0");
+  const blob = new Blob([JSON.stringify({ app: "manabu-ai", version: 1, exportedAt: Date.now(), facts }, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `manabu-ai-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  $("ioMsg").textContent = `${facts.length}件を書き出しました。`;
+});
+$("importFile").addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    const d = JSON.parse(await file.text());
+    const list = Array.isArray(d?.facts) ? d.facts : [];
+    const have = new Set(facts.map((f) => f.id)), texts = new Set(facts.map((f) => f.text));
+    let n = 0;
+    for (const f of list) {
+      if (!f || typeof f.text !== "string" || !LK[f.line] || have.has(f.id) || texts.has(f.text)) continue;
+      facts.push({ id: typeof f.id === "string" ? f.id : newId(), line: f.line, text: f.text.slice(0, 200), short: String(f.short || f.text).slice(0, 9), at: Number(f.at) || Date.now(), src: "import" });
+      n++;
+    }
+    saveFacts(); renderAll();
+    $("ioMsg").textContent = `${n}件を読み込みました。`;
+  } catch { $("ioMsg").textContent = "このファイルは読み込めませんでした。"; }
+});
+
+/* ---------- 仮のAI（?mock で画面確認用） ---------- */
+function mockEngine() {
+  return {
+    unload: async () => {},
+    chat: { completions: { create: async (req) => {
+      if (req.response_format) {
+        const u = req.messages[0].content.split("ユーザーの発言: ").pop();
+        const f = /猫/.test(u) ? [{ line: "likes", text: "猫が好き", short: "猫好き" }] : /エンジニア|仕事/.test(u) ? [{ line: "work", text: "エンジニアとして働いている", short: "エンジニア" }] : [];
+        return { choices: [{ message: { content: JSON.stringify({ facts: f }) } }] };
+      }
+      const txt = "（仮のAIの返事です）なるほど、覚えておきますね。ほかにも好きなことはありますか？";
+      return (async function* () { for (const ch of txt) { await new Promise((r) => setTimeout(r, 5)); yield { choices: [{ delta: { content: ch } }] }; } })();
+    } } },
+  };
+}
+
+/* ---------- 起動 ---------- */
+fillModelSelects();
+renderChat();
+renderAll();
+route();
+(async () => {
+  const ok = await checkGPU();
+  fillModelSelects();
+  if (!ok) {
+    $("setupNote").textContent = "このブラウザではAIを動かせません（WebGPUに対応していません）。Androidの最新のChromeで開いてください。";
+    $("loadBtn").disabled = true;
+    setState("この端末では動きません");
+    $("setup").hidden = false;
+    return;
+  }
+  // 以前ダウンロードしたAIがあれば自動で読み込む
+  const ready = ls.get("manabu.ready", "");
+  if (ready) {
+    let cached = MOCK;
+    try { if (!MOCK) cached = await webllm.hasModelInCache(modelId(modelOf(ready))); } catch {}
+    if (cached) loadModel(ready);
+  }
+})();
+if ("serviceWorker" in navigator && !MOCK) navigator.serviceWorker.register("sw.js").catch(() => {});
