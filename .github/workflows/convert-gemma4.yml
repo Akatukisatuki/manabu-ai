@@ -64,7 +64,7 @@ jobs:
             echo "SKIP_LOADING_MLCLLM_SO=1" >> "$GITHUB_ENV"
             export PYTHONPATH=/mnt/tvm/3rdparty/tvm-tirx/python:/mnt/tvm/python:/mnt/mlc-llm/python TVM_TIRX_LIBRARY_PATH=/mnt/tvm/build/lib TVM_LIBRARY_PATH=/mnt/tvm/build/lib SKIP_LOADING_MLCLLM_SO=1
             cd /
-            python -c "import tvm, mlc_llm; from mlc_llm.model import MODELS; print('mlc_llm ok', tvm.__version__, 'gemma4' in MODELS)"
+            python "$GITHUB_WORKSPACE/convert/run_mlc.py" convert_weight --help > /dev/null && echo "mlc_llm ok"
           } 2>&1 | tee status/install.log | grep -E "mlc_llm ok|tvm commit|FAILED|error:|Error|00/" | cut -c1-300
       - name: Convert and upload
         env:

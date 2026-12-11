@@ -8,5 +8,5 @@
   "official_mlc": "mlc-ai/gemma-4-E2B-it-q4f16_1-MLC",
   "quantization": "q4f16_1",
   "target_name": "gemma-4-E2B-it-abliterated-q4f16_1-MLC",
-  "run": 2
+  "run": 3
 }
