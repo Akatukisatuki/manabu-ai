@@ -24,6 +24,21 @@ const MODELS = [
   { base: "Qwen3.5-0.8B", name: "軽量（Qwen3.5 0.8B）", note: "いちばん軽くて速いAIです。そのぶん単純な受け答えになります。", think: true, sys: true },
   { base: "Qwen3.5-4B", name: "高性能（Qwen3.5 4B）", note: "いちばん賢いAIですが重く、端末によっては動きません。", think: true, sys: true },
 ];
+// 自分たちで変換した改造版 Gemma 4 E2B（Hugging Face に置いたもの）。HF_USER が空なら選択肢に出さない。
+const HF_USER = "";
+const CUSTOM = HF_USER ? [{
+  model: `https://huggingface.co/${HF_USER}/gemma-4-E2B-it-abliterated-q4f16_1-MLC`,
+  model_id: "gemma-4-E2B-it-abliterated-q4f16_1-MLC",
+  model_lib: "https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/v0_2_87/base/gemma-4-E2B-it-q4f16_1_cs512-webgpu.wasm",
+  model_manifest: "mlc-model-manifest.json",
+  buffer_size_required_bytes: 201326592,
+  vram_required_MB: 3387.37,
+  low_resource_required: false,
+  required_features: ["shader-f16"],
+  overrides: { context_window_size: 4096 },
+}] : [];
+const APP_CONFIG = { ...webllm.prebuiltAppConfig, model_list: [...webllm.prebuiltAppConfig.model_list, ...CUSTOM] };
+if (HF_USER) MODELS.splice(1, 0, { base: "gemma-4-E2B-it-abliterated", fixedId: "gemma-4-E2B-it-abliterated-q4f16_1-MLC", f16Only: true, name: "制限なし（Gemma 4 改造版）", note: "Google製Gemma 4 E2Bから「断る」性質を取り除いた改造版です（huihui-ai などの有志が作成）。ほとんどの話題に応じますが、少し賢さが落ちることがあります。", think: false, sys: false });
 const GREET = "こんにちは。話しながら、あなたのことを少しずつ覚えていきます。覚えたことは「路線図」タブに載り、いつでも直したり消したりできます。\nまずは、呼ばれたい名前や最近夢中になっていることを教えてください。";
 const CHIPS = ["自己紹介をさせて", "私に質問して", "私について何を知ってる？", "もっと短く答えて"];
 
@@ -47,8 +62,8 @@ $("pause").checked = !!ls.get("manabu.paused", false);
 const saveFacts = () => ls.set("manabu.facts.v1", facts);
 const saveChat = () => ls.set("manabu.chat.v1", msgs.slice(-80).map((m) => ({ role: m.role, content: m.content, learned: m.learned })));
 const modelOf = (base) => MODELS.find((m) => m.base === base) || MODELS[0];
-const modelId = (m) => `${m.base}-${f16 ? "q4f16_1" : "q4f32_1"}-MLC`;
-const vramOf = (id) => webllm.prebuiltAppConfig.model_list.find((x) => x.model_id === id)?.vram_required_MB;
+const modelId = (m) => m.fixedId || `${m.base}-${f16 ? "q4f16_1" : "q4f32_1"}-MLC`;
+const vramOf = (id) => APP_CONFIG.model_list.find((x) => x.model_id === id)?.vram_required_MB;
 
 /* ---------- タブ ---------- */
 function route() {
@@ -175,7 +190,7 @@ function setState(t, ok) { $("engineState").textContent = t; $("engineState").cl
 
 /* ---------- AI本体 ---------- */
 function fillModelSelects() {
-  const opts = MODELS.map((m) => {
+  const opts = MODELS.filter((m) => !(m.f16Only && !f16)).map((m) => {
     const mb = vramOf(modelId(m));
     return `<option value="${m.base}">${esc(m.name)}${mb ? `（目安 ${(mb / 1024).toFixed(1)}GB）` : ""}</option>`;
   }).join("");
@@ -217,7 +232,7 @@ async function loadModel(base) {
       engine = await webllm.CreateWebWorkerMLCEngine(
         new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
         id,
-        { initProgressCallback: progress },
+        { initProgressCallback: progress, appConfig: APP_CONFIG },
       );
     }
     loadedId = id;
@@ -253,7 +268,7 @@ $("switchModel").addEventListener("click", () => { $("modelSel").value = $("mode
 $("delModel").addEventListener("click", async () => {
   const m = modelOf($("modelSel2").value), id = modelId(m);
   if (loadedId === id && engine) { try { await engine.unload(); } catch {} engine = null; loadedId = null; setState("AI未準備"); renderChat(); }
-  try { await webllm.deleteModelAllInfoInCache(id); $("modelNow").textContent = `「${m.name}」のダウンロード済みデータを削除しました。`; } catch { $("modelNow").textContent = "削除できませんでした。"; }
+  try { await webllm.deleteModelAllInfoInCache(id, APP_CONFIG); $("modelNow").textContent = `「${m.name}」のダウンロード済みデータを削除しました。`; } catch { $("modelNow").textContent = "削除できませんでした。"; }
   if (ls.get("manabu.ready", "") === m.base) ls.set("manabu.ready", "");
   storageInfo();
 });
@@ -472,7 +487,7 @@ route();
   const ready = ls.get("manabu.ready", "");
   if (ready) {
     let cached = MOCK;
-    try { if (!MOCK) cached = await webllm.hasModelInCache(modelId(modelOf(ready))); } catch {}
+    try { if (!MOCK) cached = await webllm.hasModelInCache(modelId(modelOf(ready)), APP_CONFIG); } catch {}
     if (cached) loadModel(ready);
   }
 })();
