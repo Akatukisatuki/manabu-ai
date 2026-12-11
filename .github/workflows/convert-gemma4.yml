@@ -28,9 +28,21 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p status
-          python -m pip install -U pip 2>&1 | tail -1
-          python -m pip install --pre -U -f https://mlc.ai/wheels mlc-llm-nightly-cpu mlc-ai-nightly-cpu "huggingface_hub>=0.25" 2>&1 | tee status/install.log | tail -5
-          python -c "import mlc_llm, tvm; print('mlc_llm ok', tvm.__version__)" 2>&1 | tee -a status/install.log
+          {
+            python -m pip install -U pip
+            python -m pip install --pre -U -f https://mlc.ai/wheels mlc-llm-nightly-cpu mlc-ai-nightly-cpu "huggingface_hub>=0.25"
+            python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+            python -m pip install psutil apache-tvm-ffi datasets fastapi "ml_dtypes>=0.5.1" openai pandas prompt_toolkit requests safetensors sentencepiece shortuuid tiktoken tqdm transformers uvicorn
+            git clone --depth 1 https://github.com/mlc-ai/mlc-llm /tmp/mlc-llm
+            SITE=$(python -c "import importlib.util,os;print(os.path.dirname(importlib.util.find_spec('mlc_llm').origin))")
+            if python -c "from mlc_llm.model import MODELS; assert 'gemma4' in MODELS"; then
+              echo "nightly wheel already supports gemma4"
+            else
+              echo "overlaying mlc_llm python sources from main (gemma4 support)"
+              cp -r /tmp/mlc-llm/python/mlc_llm/. "$SITE"/
+            fi
+            python -c "import mlc_llm, tvm; from mlc_llm.model import MODELS; print('mlc_llm ok', tvm.__version__, 'gemma4' in MODELS)"
+          } 2>&1 | tee status/install.log | grep -E "^(mlc_llm ok|nightly|overlaying|ERROR|Successfully installed)|Error" | cut -c1-300
       - name: Convert and upload
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
