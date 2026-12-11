@@ -25,7 +25,7 @@ const MODELS = [
   { base: "Qwen3.5-4B", name: "高性能（Qwen3.5 4B）", note: "いちばん賢いAIですが重く、端末によっては動きません。", think: true, sys: true },
 ];
 // 自分たちで変換した改造版 Gemma 4 E2B（Hugging Face に置いたもの）。HF_USER が空なら選択肢に出さない。
-const HF_USER = "";
+const HF_USER = "Akatukisatuki";
 const CUSTOM = HF_USER ? [{
   model: `https://huggingface.co/${HF_USER}/gemma-4-E2B-it-abliterated-q4f16_1-MLC`,
   model_id: "gemma-4-E2B-it-abliterated-q4f16_1-MLC",
@@ -38,7 +38,7 @@ const CUSTOM = HF_USER ? [{
   overrides: { context_window_size: 4096 },
 }] : [];
 const APP_CONFIG = { ...webllm.prebuiltAppConfig, model_list: [...webllm.prebuiltAppConfig.model_list, ...CUSTOM] };
-if (HF_USER) MODELS.splice(1, 0, { base: "gemma-4-E2B-it-abliterated", fixedId: "gemma-4-E2B-it-abliterated-q4f16_1-MLC", f16Only: true, name: "制限なし（Gemma 4 改造版）", note: "Google製Gemma 4 E2Bから「断る」性質を取り除いた改造版です（huihui-ai などの有志が作成）。ほとんどの話題に応じますが、少し賢さが落ちることがあります。", think: false, sys: false });
+if (HF_USER) MODELS.splice(1, 0, { base: "gemma-4-E2B-it-abliterated", fixedId: "gemma-4-E2B-it-abliterated-q4f16_1-MLC", f16Only: true, name: "制限なし（Gemma 4 改造版）", note: "Google製Gemma 4 E2Bから「断る」性質を取り除いた改造版です（huihui-ai が公開した改造版を、このアプリ用に変換）。ほとんどの話題に応じますが、少し賢さが落ちることがあります。", think: false, sys: false });
 const GREET = "こんにちは。話しながら、あなたのことを少しずつ覚えていきます。覚えたことは「路線図」タブに載り、いつでも直したり消したりできます。\nまずは、呼ばれたい名前や最近夢中になっていることを教えてください。";
 const CHIPS = ["自己紹介をさせて", "私に質問して", "私について何を知ってる？", "もっと短く答えて"];
 
