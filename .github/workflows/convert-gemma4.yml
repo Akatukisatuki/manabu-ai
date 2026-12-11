@@ -1,0 +1,62 @@
+# 改造版 Gemma 4 E2B を WebLLM 用に変換して Hugging Face に置く。
+# convert/request.json を変えて push すると動きます（手動実行もできます）。
+# 結果とログは convert-status ブランチに残します。
+name: convert-gemma4
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [convert/request.json]
+permissions:
+  contents: write
+concurrency: convert-gemma4
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          sudo mkdir -p /mnt/work && sudo chown "$USER" /mnt/work
+          df -h / /mnt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install MLC LLM
+        run: |
+          set -o pipefail
+          mkdir -p status
+          python -m pip install -U pip 2>&1 | tail -1
+          python -m pip install --pre -U -f https://mlc.ai/wheels mlc-llm-nightly-cpu mlc-ai-nightly-cpu "huggingface_hub>=0.25" 2>&1 | tee status/install.log | tail -5
+          python -c "import mlc_llm, tvm; print('mlc_llm ok', tvm.__version__)" 2>&1 | tee -a status/install.log
+      - name: Convert and upload
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          WORK: /mnt/work
+        run: |
+          set -o pipefail
+          if [ -z "$HF_TOKEN" ]; then echo '{"ok":false,"error":"HF_TOKEN が設定されていません"}' > status/result.json; exit 1; fi
+          python -u convert/convert.py 2>&1 | tee status/convert.log
+      - name: Save status
+        if: always()
+        run: |
+          mkdir -p status
+          [ -f status/result.json ] || echo '{"ok":false,"error":"途中で止まりました（ログを見てください）"}' > status/result.json
+          df -h / /mnt > status/disk.txt 2>&1 || true
+          echo "${{ github.run_id }}" > status/run_id.txt
+          # トークンがログに出ていないか念のため確認して消す
+          sed -i -E 's/hf_[A-Za-z0-9]{20,}/hf_***/g' status/*.log status/*.json 2>/dev/null || true
+          tail -c 200000 status/convert.log > status/convert.tail.log 2>/dev/null || true
+          rm -f status/convert.log
+          cp -r status /tmp/status
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan convert-status
+          git rm -rq --cached . || true
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -r /tmp/status/. .
+          git add -A
+          git commit -qm "convert status ${{ github.run_id }}"
+          git push -f origin convert-status

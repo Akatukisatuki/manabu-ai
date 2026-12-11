@@ -1,0 +1,98 @@
+"""改造版 Gemma 4 E2B を WebLLM 用（MLC形式）に変換して、Hugging Face に置くスクリプト。
+
+GitHub Actions の中で動きます。HF_TOKEN（Hugging Face の書き込み用トークン）を使います。
+変換後の重みが公式の MLC 版と同じ形かを確かめ、同じときだけアップロードします。
+"""
+import json, os, shutil, subprocess, sys
+from pathlib import Path
+from huggingface_hub import HfApi, snapshot_download
+
+req = json.loads(Path("convert/request.json").read_text())
+token = os.environ["HF_TOKEN"]
+api = HfApi(token=token)
+work = Path(os.environ.get("WORK", "/mnt/work"))
+work.mkdir(parents=True, exist_ok=True)
+result = {"ok": False}
+
+def done(**kw):
+    result.update(kw)
+    Path("status").mkdir(exist_ok=True)
+    Path("status/result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
+    print("RESULT", json.dumps(result, ensure_ascii=False))
+    sys.exit(0 if result["ok"] else 1)
+
+user = api.whoami()["name"]
+result["hf_user"] = user
+print("Hugging Face user:", user)
+
+# 1. 変換元を選ぶ（最初に見つかったもの）
+source = None
+for c in req["candidates"]:
+    try:
+        api.model_info(c)
+        source = c
+        break
+    except Exception as e:
+        print("not found:", c, type(e).__name__)
+if not source:
+    done(error="変換元の改造版モデルが見つかりませんでした")
+result["source"] = source
+print("source:", source)
+
+# 2. ダウンロード
+src = Path(snapshot_download(source, local_dir=work / "src", allow_patterns=["*.json", "*.safetensors", "*.model", "*.txt", "tokenizer*"], token=token))
+official = Path(snapshot_download(req["official_mlc"], local_dir=work / "official", allow_patterns=["*.json", "*.model", "*.txt", "tokenizer*"], token=token))
+print("source files:", sorted(p.name for p in src.iterdir()))
+print("official files:", sorted(p.name for p in official.iterdir()))
+
+# 3. 変換
+out = work / "out"
+cmd = ["mlc_llm", "convert_weight", str(src), "--quantization", req["quantization"], "-o", str(out)]
+print("run:", " ".join(cmd), flush=True)
+r = subprocess.run(cmd)
+if r.returncode != 0:
+    done(error=f"convert_weight が失敗しました（終了コード {r.returncode}）")
+
+# 4. 公式版と同じ形か確かめる
+def records(d):
+    for name in ("tensor-cache.json", "ndarray-cache.json"):
+        p = d / name
+        if p.exists():
+            data = json.loads(p.read_text())
+            recs = {}
+            for shard in data["records"]:
+                for t in shard["records"]:
+                    recs[t["name"]] = (tuple(t["shape"]), t["dtype"], t.get("format"))
+            return name, recs
+    return None, {}
+on, orec = records(official)
+mn, mrec = records(out)
+result["cache_files"] = [on, mn]
+missing = sorted(set(orec) - set(mrec))
+extra = sorted(set(mrec) - set(orec))
+diff = sorted(k for k in set(orec) & set(mrec) if orec[k] != mrec[k])
+result["compare"] = {"official": len(orec), "ours": len(mrec), "missing": missing[:20], "extra": extra[:20], "different": diff[:20]}
+if not orec or not mrec or missing or extra or diff or on != mn:
+    done(error="変換した重みの形が公式版と一致しません")
+
+# 5. 公式版の設定とトークナイザーを使う（重みだけ差し替える）
+for p in official.iterdir():
+    if p.is_file() and p.name != on:
+        shutil.copy2(p, out / p.name)
+(out / "README.md").write_text(f"""---
+base_model: {source}
+tags: [mlc-llm, web-llm, gemma4, abliterated]
+---
+# {req['target_name']}
+
+{source} を MLC/WebLLM 用に {req['quantization']} で変換したものです。
+設定・トークナイザーは {req['official_mlc']} と同じものを使い、重みだけを差し替えています。
+元モデルのライセンス（Gemma の利用規約）に従ってください。
+""")
+
+# 6. アップロード（WebLLM から読めるよう公開リポジトリ）
+repo = f"{user}/{req['target_name']}"
+api.create_repo(repo, repo_type="model", private=False, exist_ok=True)
+api.upload_folder(folder_path=str(out), repo_id=repo, repo_type="model", commit_message=f"Convert {source} to MLC {req['quantization']}")
+files = api.list_repo_files(repo)
+done(ok=True, repo=repo, url=f"https://huggingface.co/{repo}", files=len(files))
