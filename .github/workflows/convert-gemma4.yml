@@ -24,6 +24,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Restore TVM build
+        id: tvmcache
+        uses: actions/cache/restore@v4
+        with:
+          path: /mnt/tvm/build
+          key: tvm-build-ca6274826acda36fc87c9f40218a8819318ff6bb-v1
       - name: Build TVM and set up MLC LLM from source
         env:
           MLC_LLM_COMMIT: ca6274826acda36fc87c9f40218a8819318ff6bb
@@ -45,12 +51,14 @@ jobs:
             git remote add origin https://github.com/mlc-ai/relax
             git fetch -q --depth 1 origin "$TVM_COMMIT" && git checkout -q FETCH_HEAD
             git submodule update -q --init --recursive --depth 1 3rdparty/tvm-tirx
-            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-              -DTVM_TIRX_USE_LLVM="llvm-config-18 --ignore-libllvm --link-static" \
-              -DTVM_HIDE_PRIVATE_SYMBOLS=ON -DTVM_TIRX_USE_CUDA=OFF -DTVM_TIRX_USE_METAL=OFF \
-              -DTVM_TIRX_USE_VULKAN=OFF -DTVM_TIRX_USE_OPENCL=OFF -DTVM_USE_CUBLAS=OFF \
-              -DTVM_USE_CUDNN=OFF -DTVM_USE_CUTLASS=OFF
-            cmake --build build --parallel "$(nproc)" | grep -E "FAILED|error:|\[[0-9]+00/" || true
+            if [ ! -f build/lib/libtvm_runtime.so ]; then
+              cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                -DTVM_TIRX_USE_LLVM="llvm-config-18 --ignore-libllvm --link-static" \
+                -DTVM_HIDE_PRIVATE_SYMBOLS=ON -DTVM_TIRX_USE_CUDA=OFF -DTVM_TIRX_USE_METAL=OFF \
+                -DTVM_TIRX_USE_VULKAN=OFF -DTVM_TIRX_USE_OPENCL=OFF -DTVM_USE_CUBLAS=OFF \
+                -DTVM_USE_CUDNN=OFF -DTVM_USE_CUTLASS=OFF
+              cmake --build build --parallel "$(nproc)" | grep -E "FAILED|error:|\[[0-9]+00/" || true
+            else echo "using cached TVM build"; fi
             test -d build/lib && ls build/lib
             # Python 側
             python -m pip install -q -U pip
@@ -66,6 +74,13 @@ jobs:
             cd /
             python "$GITHUB_WORKSPACE/convert/run_mlc.py" convert_weight --help > /dev/null && echo "mlc_llm ok"
           } 2>&1 | tee status/install.log | grep -E "mlc_llm ok|tvm commit|FAILED|error:|Error|00/" | cut -c1-300
+      - name: Save TVM build
+        if: always() && steps.tvmcache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /mnt/tvm/build
+          key: tvm-build-ca6274826acda36fc87c9f40218a8819318ff6bb-v1
       - name: Convert and upload
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
