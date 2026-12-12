@@ -376,7 +376,7 @@ ${factsText()}`;
       const detail = `［${m.name} / GPU: ${gpuInfo || "不明"} / subgroups ${ls.get("manabu.nosub", false) ? "オフ" : "オン"} / ${gpuLog.join(" | ") || msg.slice(0, 80)}］`;
       // 1回目に止まったら、次からは GPU の subgroups 機能を使わずに読み込み直す
       if (!ls.get("manabu.nosub", false)) {
-        ls.set("manabu.nosub", true);
+        ls.set("manabu.nosub", true); $("nosub").checked = true;
         ai.content = "GPUが途中で止まりました。止まりにくい設定（subgroupsオフ）に切り替えて読み込み直しています。終わったら、もう一度送ってください。" + detail;
       } else {
         ai.content = "GPUが途中で止まりました。読み込み直しています。終わったら、もう一度送ってください。何度も止まる場合は、別のAIを試してください。" + detail;
@@ -462,6 +462,8 @@ function learnUI() {
   $("learnToggle").textContent = off ? "学習オフ：この会話は記録しません" : "学習オン";
   $("learnToggle").setAttribute("aria-pressed", String(off));
 }
+$("nosub").checked = !!ls.get("manabu.nosub", false);
+$("nosub").addEventListener("change", (e) => { ls.set("manabu.nosub", e.target.checked); $("nosubNote").textContent = `互換モードを${e.target.checked ? "オン" : "オフ"}にしました。「このAIに切り替える」で読み込み直すと反映されます。`; });
 $("pause").addEventListener("change", (e) => { ls.set("manabu.paused", e.target.checked); learnUI(); });
 $("learnToggle").addEventListener("click", () => { $("pause").checked = !$("pause").checked; ls.set("manabu.paused", $("pause").checked); learnUI(); });
 $("clearChat").addEventListener("click", () => { msgs = []; saveChat(); renderChat(); $("ioMsg").textContent = "会話の履歴を消しました。学んだことは残っています。"; });
