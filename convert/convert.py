@@ -27,13 +27,23 @@ print("Hugging Face user:", user)
 
 # 1. 変換元を選ぶ（最初に見つかったもの）
 source = None
-for c in req["candidates"]:
+def usable(mid):
+    """公開されていて、利用申請（gated）が要らないものだけ使う"""
     try:
-        api.model_info(c)
+        info = api.model_info(mid)
+    except Exception as e:
+        print("not found:", mid, type(e).__name__)
+        return False
+    if getattr(info, "gated", False):
+        print("gated (skip):", mid)
+        result.setdefault("skipped_gated", []).append(mid)
+        return False
+    return True
+
+for c in req["candidates"]:
+    if usable(c):
         source = c
         break
-    except Exception as e:
-        print("not found:", c, type(e).__name__)
 if not source and req.get("search"):
     # 候補が無ければ、ダウンロード数の多い順に探す（GGUF などの別形式は除く）
     found = [m.id for m in api.list_models(search=req["search"], sort="downloads", limit=30)]
@@ -41,10 +51,11 @@ if not source and req.get("search"):
     print("search results:", found)
     for mid in found:
         low = mid.lower()
-        if any(k in low for k in ("gguf", "mlc", "awq", "gptq", "mlx", "onnx", "exl", "-fp8", "bnb")):
+        if any(k in low for k in ("gguf", "mlc", "awq", "gptq", "mlx", "onnx", "exl", "-fp8", "bnb", "2507", "base")):
             continue
-        source = mid
-        break
+        if usable(mid):
+            source = mid
+            break
 if not source:
     done(error="変換元の改造版モデルが見つかりませんでした")
 result["source"] = source
