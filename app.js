@@ -24,7 +24,7 @@ const MODELS = [
 ];
 // 自分たちで変換した改造版（Hugging Face に置いたもの）。HF_USER が空なら選択肢に出さない。
 const HF_USER = "Akatukisatuki";
-const QWEN3_ABL_READY = false; // Qwen3 4B 改造版の変換が終わったら true にする
+const QWEN3_ABL_READY = true; // Qwen3 4B 改造版（変換済み）
 const LIB = "https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/v0_2_48/";
 const CUSTOM = !(HF_USER && QWEN3_ABL_READY) ? [] : [{
   model: `https://huggingface.co/${HF_USER}/Qwen3-4B-abliterated-q4f16_1-MLC`,
@@ -35,7 +35,7 @@ const CUSTOM = !(HF_USER && QWEN3_ABL_READY) ? [] : [{
   overrides: { context_window_size: 4096 },
 }];
 const APP_CONFIG = { ...webllm.prebuiltAppConfig, model_list: [...webllm.prebuiltAppConfig.model_list, ...CUSTOM] };
-if (CUSTOM.length) MODELS.splice(1, 0, { base: "Qwen3-4B-abliterated", fixedId: "Qwen3-4B-abliterated-q4f16_1-MLC", f16Only: true, name: "制限なし（Qwen3 4B 改造版）", note: "「高性能（Qwen3 4B）」から「断る」性質を取り除いた改造版です（huihui-ai などが公開したものを、このアプリ用に変換）。ほとんどの話題に応じますが、少し賢さが落ちることがあります。", think: true, sys: true });
+if (CUSTOM.length) MODELS.splice(1, 0, { base: "Qwen3-4B-abliterated", fixedId: "Qwen3-4B-abliterated-q4f16_1-MLC", f16Only: true, name: "制限なし（Qwen3 4B 改造版）", note: "「高性能（Qwen3 4B）」から「断る」性質を取り除いた改造版です（mlabonne が公開したものを、このアプリ用に変換）。ほとんどの話題に応じますが、少し賢さが落ちることがあります。", think: true, sys: true });
 const GREET = "こんにちは。話しながら、あなたのことを少しずつ覚えていきます。覚えたことは「路線図」タブに載り、いつでも直したり消したりできます。\nまずは、呼ばれたい名前や最近夢中になっていることを教えてください。";
 const CHIPS = ["自己紹介をさせて", "私に質問して", "私について何を知ってる？", "もっと短く答えて"];
 
