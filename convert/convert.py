@@ -66,6 +66,15 @@ src = Path(snapshot_download(source, local_dir=work / "src", allow_patterns=["*.
 official = Path(snapshot_download(req["official_mlc"], local_dir=work / "official", allow_patterns=["*.json", "*.model", "*.txt", "tokenizer*"], token=token))
 print("source files:", sorted(p.name for p in src.iterdir()))
 print("official files:", sorted(p.name for p in official.iterdir()))
+# 新しい transformers は rope_theta を rope_parameters の中に書くので、MLC が読める形に戻す
+cfg_path = src / "config.json"
+src_cfg = json.loads(cfg_path.read_text())
+if "rope_theta" not in src_cfg:
+    rt = (src_cfg.get("rope_parameters") or {}).get("rope_theta") or json.loads((official / "mlc-chat-config.json").read_text())["model_config"].get("rope_theta")
+    if rt:
+        src_cfg["rope_theta"] = rt
+        cfg_path.write_text(json.dumps(src_cfg, indent=2))
+        print("filled rope_theta:", rt)
 
 # 3. 変換
 out = work / "out"
