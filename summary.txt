@@ -1,0 +1,7 @@
+run 49009575396 #7 sign=yes
+total 14944
+drwxr-xr-x 3 runner runner     4096 Dec 12 18:23 .
+drwxr-xr-x 3 runner runner     4096 Dec 12 18:23 ..
+-rw-r--r-- 1 runner runner 15285430 Dec 12 18:23 app-release.apk
+drwxr-xr-x 4 runner runner     4096 Dec 12 18:23 baselineProfiles
+-rw-r--r-- 1 runner runner      703 Dec 12 18:23 output-metadata.json
