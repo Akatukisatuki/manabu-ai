@@ -26,16 +26,18 @@ const MODELS = [
 const HF_USER = "Akatukisatuki";
 const QWEN3_ABL_READY = true; // Qwen3 4B 改造版（変換済み）
 const LIB = "https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/v0_2_48/";
-const CUSTOM = !(HF_USER && QWEN3_ABL_READY) ? [] : [{
-  model: `https://huggingface.co/${HF_USER}/Qwen3-4B-abliterated-q4f16_1-MLC`,
-  model_id: "Qwen3-4B-abliterated-q4f16_1-MLC",
-  model_lib: LIB + "Qwen3-4B-q4f16_1-ctx4k_cs1k-webgpu.wasm",
-  vram_required_MB: 3431.59,
+// 16ビット版（速い）と32ビット版（GPUの計算誤差に強い）の両方を用意している
+const abl = (q, mb) => ({
+  model: `https://huggingface.co/${HF_USER}/Qwen3-4B-abliterated-${q}-MLC`,
+  model_id: `Qwen3-4B-abliterated-${q}-MLC`,
+  model_lib: LIB + `Qwen3-4B-${q}-ctx4k_cs1k-webgpu.wasm`,
+  vram_required_MB: mb,
   low_resource_required: false,
   overrides: { context_window_size: 4096 },
-}];
+});
+const CUSTOM = !(HF_USER && QWEN3_ABL_READY) ? [] : [abl("q4f16_1", 3431.59), abl("q4f32_1", 4327.71)];
 const APP_CONFIG = { ...webllm.prebuiltAppConfig, model_list: [...webllm.prebuiltAppConfig.model_list, ...CUSTOM] };
-if (CUSTOM.length) MODELS.splice(1, 0, { base: "Qwen3-4B-abliterated", fixedId: "Qwen3-4B-abliterated-q4f16_1-MLC", f16Only: true, name: "制限なし（Qwen3 4B 改造版）", note: "「高性能（Qwen3 4B）」から「断る」性質を取り除いた改造版です（mlabonne が公開したものを、このアプリ用に変換）。ほとんどの話題に応じますが、少し賢さが落ちることがあります。", think: true, sys: true });
+if (CUSTOM.length) MODELS.splice(1, 0, { base: "Qwen3-4B-abliterated", name: "制限なし（Qwen3 4B 改造版）", note: "「高性能（Qwen3 4B）」から「断る」性質を取り除いた改造版です（mlabonne が公開したものを、このアプリ用に変換）。ほとんどの話題に応じますが、少し賢さが落ちることがあります。", think: true, sys: true });
 const GREET = "こんにちは。話しながら、あなたのことを少しずつ覚えていきます。覚えたことは「路線図」タブに載り、いつでも直したり消したりできます。\nまずは、呼ばれたい名前や最近夢中になっていることを教えてください。";
 const CHIPS = ["自己紹介をさせて", "私に質問して", "私について何を知ってる？", "もっと短く答えて"];
 
@@ -65,7 +67,9 @@ $("pause").checked = !!ls.get("manabu.paused", false);
 const saveFacts = () => ls.set("manabu.facts.v1", facts);
 const saveChat = () => ls.set("manabu.chat.v1", msgs.slice(-80).map((m) => ({ role: m.role, content: m.content, learned: m.learned })));
 const modelOf = (base) => MODELS.find((m) => m.base === base) || MODELS[0];
-const modelId = (m) => m.fixedId || `${m.base}-${f16 ? "q4f16_1" : "q4f32_1"}-MLC`;
+// 安定モード（32ビット）がオンなら、16ビットに対応したGPUでも32ビット版を使う
+const useF16 = () => f16 && !ls.get("manabu.f32", false);
+const modelId = (m) => m.fixedId || `${m.base}-${useF16() ? "q4f16_1" : "q4f32_1"}-MLC`;
 const vramOf = (id) => APP_CONFIG.model_list.find((x) => x.model_id === id)?.vram_required_MB;
 
 /* ---------- タブ ---------- */
@@ -436,6 +440,8 @@ function learnUI() {
   $("learnToggle").textContent = off ? "学習オフ：この会話は記録しません" : "学習オン";
   $("learnToggle").setAttribute("aria-pressed", String(off));
 }
+$("f32").checked = !!ls.get("manabu.f32", false);
+$("f32").addEventListener("change", (e) => { ls.set("manabu.f32", e.target.checked); fillModelSelects(); $("f32Note").textContent = `安定モードを${e.target.checked ? "オン" : "オフ"}にしました。「このAIに切り替える」で読み込み直すと反映されます（初回はダウンロードがあります）。`; });
 $("nosub").checked = !!ls.get("manabu.nosub", false);
 $("nosub").addEventListener("change", (e) => { ls.set("manabu.nosub", e.target.checked); $("nosubNote").textContent = `互換モードを${e.target.checked ? "オン" : "オフ"}にしました。「このAIに切り替える」で読み込み直すと反映されます。`; });
 $("pause").addEventListener("change", (e) => { ls.set("manabu.paused", e.target.checked); learnUI(); });
