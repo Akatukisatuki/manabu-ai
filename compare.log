@@ -1,0 +1,217 @@
+## Swallow GGUF
+  mmnga/Llama-3.1-Swallow-8B-Instruct-v0.5-gguf downloads=11973 gated=False base=['tokyotech-llm/Llama-3.1-Swallow-8B-Instruct-v0.5']
+     Llama-3.1-Swallow-8B-Instruct-v0.5-Q4_0.gguf 4661213504
+     Llama-3.1-Swallow-8B-Instruct-v0.5-Q4_K_M.gguf 4920736064
+  mmnga-o/Qwen3-Swallow-8B-RL-v0.2-gguf downloads=10739 gated=False base=['tokyotech-llm/Qwen3-Swallow-8B-RL-v0.2']
+     Qwen3-Swallow-8B-RL-v0.2-Q4_0.gguf 4774750816
+     Qwen3-Swallow-8B-RL-v0.2-Q4_K_M.gguf 5027785312
+  mmnga/tokyotech-llm-Swallow-MS-7b-instruct-v0.1-gguf downloads=7757 gated=False base=None
+     tokyotech-llm-Swallow-MS-7b-instruct-v0.1-Q4_0.gguf 4170336608
+     tokyotech-llm-Swallow-MS-7b-instruct-v0.1-Q4_K_M.gguf 4429859168
+  mradermacher/GPT-OSS-Swallow-120B-RL-v0.1-i1-GGUF downloads=5732 gated=False base=tokyotech-llm/GPT-OSS-Swallow-120B-RL-v0.1
+     GPT-OSS-Swallow-120B-RL-v0.1.i1-Q4_0.gguf 66468625408
+     GPT-OSS-Swallow-120B-RL-v0.1.i1-Q4_K_M.gguf 87850989568
+  mradermacher/GPT-OSS-Swallow-20B-RL-v0.1-i1-GGUF downloads=3300 gated=False base=tokyotech-llm/GPT-OSS-Swallow-20B-RL-v0.1
+     GPT-OSS-Swallow-20B-RL-v0.1.i1-Q4_0.gguf 12148460704
+     GPT-OSS-Swallow-20B-RL-v0.1.i1-Q4_K_M.gguf 15805139104
+  mradermacher/Swallow-7b-NVE-hf-GGUF downloads=3076 gated=False base=tokyotech-llm/Swallow-7b-NVE-hf
+     Swallow-7b-NVE-hf.Q4_K_M.gguf 4081004928
+  TheBloke/Swallow-70B-instruct-GGUF downloads=2950 gated=False base=tokyotech-llm/Swallow-70b-instruct-hf
+     swallow-70b-instruct.Q4_0.gguf 38999106048
+     swallow-70b-instruct.Q4_K_M.gguf 41549767168
+  ultimatechris/Qwen3-Swallow-32B-RL-v0.2-GGUF downloads=2857 gated=False base=tokyotech-llm/Qwen3-Swallow-32B-RL-v0.2
+     Qwen3-Swallow-32B-RL-v0.2-Q4_K_M.gguf 19762151040
+  mradermacher/GPT-OSS-Swallow-20B-SFT-v0.1-i1-GGUF downloads=2823 gated=False base=tokyotech-llm/GPT-OSS-Swallow-20B-SFT-v0.1
+     GPT-OSS-Swallow-20B-SFT-v0.1.i1-Q4_0.gguf 12148460352
+     GPT-OSS-Swallow-20B-SFT-v0.1.i1-Q4_K_M.gguf 15805138752
+  mmnga-o/Qwen3-Swallow-30B-A3B-RL-v0.2-gguf downloads=2681 gated=False base=['tokyotech-llm/Qwen3-Swallow-30B-A3B-RL-v0.2']
+     Qwen3-Swallow-30B-A3B-RL-v0.2-Q4_0.gguf 17304491328
+     Qwen3-Swallow-30B-A3B-RL-v0.2-Q4_K_M.gguf 18556687680
+  nukonukomain/nova-uncensored-qwen3-swallow-8b-gguf downloads=2366 gated=False base=tokyotech-llm/Qwen3-Swallow-8B-SFT-v0.2
+     nova-qwen3-swallow-8b-expB-Q4_K_M.gguf 5027783680
+  mmnga-o/GPT-OSS-Swallow-20B-RL-v0.1-gguf downloads=2314 gated=False base=['tokyotech-llm/GPT-OSS-Swallow-20B-RL-v0.1']
+     GPT-OSS-Swallow-20B-RL-v0.1-Q4_0.gguf 12098693536
+     GPT-OSS-Swallow-20B-RL-v0.1-Q4_K_M.gguf 15805138336
+## sarashina2.2 GGUF
+  mmnga/sarashina2.2-3b-instruct-v0.1-gguf downloads=6493 gated=False base=['sbintuitions/sarashina2.2-3b-instruct-v0.1']
+     sarashina2.2-3b-instruct-v0.1-Q4_0.gguf 1958255712
+     sarashina2.2-3b-instruct-v0.1-Q4_K_M.gguf 2066390112
+  mmnga/sarashina2.2-1b-instruct-v0.1-gguf downloads=3417 gated=False base=['sbintuitions/sarashina2.2-1b-instruct-v0.1']
+     sarashina2.2-1b-instruct-v0.1-Q4_0.gguf 841916288
+     sarashina2.2-1b-instruct-v0.1-Q4_K_M.gguf 931179392
+  mmnga/sarashina2.2-0.5b-instruct-v0.1-gguf downloads=2822 gated=False base=['sbintuitions/sarashina2.2-0.5b-instruct-v0.1']
+     sarashina2.2-0.5b-instruct-v0.1-Q4_0.gguf 482662272
+     sarashina2.2-0.5b-instruct-v0.1-Q4_K_M.gguf 528204672
+  mradermacher/sarashina2.2-1b-GGUF downloads=1724 gated=False base=sbintuitions/sarashina2.2-1b
+     sarashina2.2-1b.Q4_K_M.gguf 931176800
+  Aratako/sarashina2.2-3b-RP-v0.2-GGUF downloads=1628 gated=False base=['Aratako/sarashina2.2-3b-RP-v0.2']
+     sarashina2.2-3B-RP-v0.2-Q4_K_M.gguf 2066390080
+  Aratako/sarashina2.2-3b-RP-v0.1-GGUF downloads=1601 gated=False base=['Aratako/sarashina2.2-3b-RP-v0.1']
+     sarashina2.2-3B-RP-v0.1-Q4_K_M.gguf 2066390080
+  mradermacher/sarashina2.2-0.5b-instruct-v0.1-GGUF downloads=1266 gated=False base=sbintuitions/sarashina2.2-0.5b-instruct-v0.1
+     sarashina2.2-0.5b-instruct-v0.1.Q4_K_M.gguf 528205152
+  DevQuasar-9/sbintuitions.sarashina2.2-3b-instruct-v0.1-GGUF downloads=1041 gated=False base=['sbintuitions/sarashina2.2-3b-instruct-v0.1']
+     sbintuitions.sarashina2.2-3b-instruct-v0.1.Q4_K_M.gguf 2066390112
+  mradermacher/sarashina2.2-0.5b-GGUF downloads=990 gated=False base=sbintuitions/sarashina2.2-0.5b
+     sarashina2.2-0.5b.Q4_K_M.gguf 528202080
+  samuraieng/sarashina2.2-vision-3b-gguf downloads=782 gated=False base=['sbintuitions/sarashina2.2-vision-3b']
+     sarashina2.2-vision-3B-Q4_K_M.gguf 2066388960
+     sarashina2.2-vision-3B-mmproj-Q4_K_M.gguf 490433888
+     sarashina2.2-vision-3B_q4_0.gguf 1958254560
+     sarashina2.2-vision-3B_q4_0_mmproj.gguf 449314368
+     sarashina2.2-vision-3B_q4_k_m.gguf 2066388960
+     sarashina2.2-vision-3B_q4_k_m_mmproj.gguf 490433856
+  rinrin0413/sarashina2.2-vision-3b-GGUF downloads=773 gated=False base=['sbintuitions/sarashina2.2-vision-3b']
+     Sarashina2.2-Vision-3B_Q4_K_M.gguf 2066389280
+  orsele/sarashina2.2-tts-gguf downloads=749 gated=False base=sbintuitions/sarashina2.2-tts
+     sarashina2.2-tts-Q4_K_M.gguf 540078240
+## Qwen3-Swallow GGUF
+  mmnga-o/Qwen3-Swallow-8B-RL-v0.2-gguf downloads=10739 gated=False base=['tokyotech-llm/Qwen3-Swallow-8B-RL-v0.2']
+     Qwen3-Swallow-8B-RL-v0.2-Q4_0.gguf 4774750816
+     Qwen3-Swallow-8B-RL-v0.2-Q4_K_M.gguf 5027785312
+  ultimatechris/Qwen3-Swallow-32B-RL-v0.2-GGUF downloads=2857 gated=False base=tokyotech-llm/Qwen3-Swallow-32B-RL-v0.2
+     Qwen3-Swallow-32B-RL-v0.2-Q4_K_M.gguf 19762151040
+  mmnga-o/Qwen3-Swallow-30B-A3B-RL-v0.2-gguf downloads=2681 gated=False base=['tokyotech-llm/Qwen3-Swallow-30B-A3B-RL-v0.2']
+     Qwen3-Swallow-30B-A3B-RL-v0.2-Q4_0.gguf 17304491328
+     Qwen3-Swallow-30B-A3B-RL-v0.2-Q4_K_M.gguf 18556687680
+  nukonukomain/nova-uncensored-qwen3-swallow-8b-gguf downloads=2366 gated=False base=tokyotech-llm/Qwen3-Swallow-8B-SFT-v0.2
+     nova-qwen3-swallow-8b-expB-Q4_K_M.gguf 5027783680
+  tatsuyaaaaaaa/Qwen3-Swallow-8B-RL-v0.2-gguf downloads=1549 gated=False base=['tokyotech-llm/Qwen3-Swallow-8B-RL-v0.2']
+     Qwen3-Swallow-8B-RL-v0.2_Q4_0.gguf 4774750816
+     Qwen3-Swallow-8B-RL-v0.2_Q4_K_M.gguf 5027785312
+  mmnga-o/Qwen3-Swallow-8B-SFT-v0.2-gguf downloads=1317 gated=False base=['tokyotech-llm/Qwen3-Swallow-8B-SFT-v0.2']
+     Qwen3-Swallow-8B-SFT-v0.2-Q4_0.gguf 4774750816
+     Qwen3-Swallow-8B-SFT-v0.2-Q4_K_M.gguf 5027785312
+  tatsuyaaaaaaa/Qwen3-Swallow-8B-SFT-v0.2-gguf downloads=1265 gated=False base=['tokyotech-llm/Qwen3-Swallow-8B-SFT-v0.2']
+     Qwen3-Swallow-8B-SFT-v0.2_Q4_0.gguf 4774750816
+     Qwen3-Swallow-8B-SFT-v0.2_Q4_K_M.gguf 5027785312
+  mradermacher/Qwen3-Swallow-8B-RL-v0.2-heretic-i1-GGUF downloads=1262 gated=False base=sasa2000/Qwen3-Swallow-8B-RL-v0.2-heretic
+     Qwen3-Swallow-8B-RL-v0.2-heretic.i1-Q4_0.gguf 4787334560
+     Qwen3-Swallow-8B-RL-v0.2-heretic.i1-Q4_K_M.gguf 5027786144
+  mmnga-o/Qwen3-Swallow-30B-A3B-SFT-v0.2-gguf downloads=1219 gated=False base=['tokyotech-llm/Qwen3-Swallow-30B-A3B-SFT-v0.2']
+     Qwen3-Swallow-30B-A3B-SFT-v0.2-Q4_0.gguf 17304491328
+     Qwen3-Swallow-30B-A3B-SFT-v0.2-Q4_K_M.gguf 18556687680
+  ultimatechris/Qwen3-Swallow-32B-SFT-v0.2-GGUF downloads=1200 gated=False base=tokyotech-llm/Qwen3-Swallow-32B-SFT-v0.2
+     Qwen3-Swallow-32B-SFT-v0.2-Q4_K_M.gguf 19762150912
+  mradermacher/Qwen3-Swallow-30B-A3B-RL-v0.2-heretic-i1-GGUF downloads=1057 gated=False base=sasa2000/Qwen3-Swallow-30B-A3B-RL-v0.2-heretic
+     Qwen3-Swallow-30B-A3B-RL-v0.2-heretic.i1-Q4_0.gguf 17379989664
+     Qwen3-Swallow-30B-A3B-RL-v0.2-heretic.i1-Q4_K_M.gguf 18556688544
+  yuseiito/Qwen3-Swallow-30B-A3B-RL-v0.2-GGUF downloads=922 gated=False base=['tokyotech-llm/Qwen3-Swallow-30B-A3B-RL-v0.2']
+     Qwen3-Swallow-30B-A3B-RL-v0.2-Q4_K_M.gguf 18556687552
+## ELYZA GGUF
+  mmnga/Llama-3-ELYZA-JP-8B-gguf downloads=9974 gated=False base=None
+     Llama-3-ELYZA-JP-8B-Q4_0.gguf 4661211424
+     Llama-3-ELYZA-JP-8B-Q4_K_M.gguf 4920733984
+  mmnga-o/ELYZA-Thinking-1.0-llm-jp-4-33b-gguf downloads=3364 gated=False base=elyza/ELYZA-Thinking-1.0-llm-jp-4-33b
+     ELYZA-Thinking-1.0-llm-jp-4-33b-Q4_K_M.gguf 20163750048
+  elyza/Llama-3-ELYZA-JP-8B-GGUF downloads=2136 gated=False base=None
+     Llama-3-ELYZA-JP-8B-q4_k_m.gguf 4920733984
+  mmnga/ELYZA-Thinking-1.0-Qwen-32B-gguf downloads=2053 gated=False base=['elyza/ELYZA-Thinking-1.0-Qwen-32B']
+     ELYZA-Thinking-1.0-Qwen-32B-Q4_0.gguf 18640230720
+     ELYZA-Thinking-1.0-Qwen-32B-Q4_K_M.gguf 19851336000
+  mradermacher/Llama-3-ELYZA-JP-8B-Heretic-i1-GGUF downloads=1800 gated=False base=ChiKoi7/Llama-3-ELYZA-JP-8B-Heretic
+     Llama-3-ELYZA-JP-8B-Heretic.i1-Q4_0.gguf 4675892992
+     Llama-3-ELYZA-JP-8B-Heretic.i1-Q4_K_M.gguf 4920735488
+  QuantFactory/Llama-3-ELYZA-JP-8B-GGUF downloads=1586 gated=False base=elyza/Llama-3-ELYZA-JP-8B
+     Llama-3-ELYZA-JP-8B.Q4_0.gguf 4661211392
+     Llama-3-ELYZA-JP-8B.Q4_K_M.gguf 4920733952
+  mmnga/ELYZA-Shortcut-1.0-Qwen-7B-gguf downloads=1528 gated=False base=['elyza/ELYZA-Shortcut-1.0-Qwen-7B']
+     ELYZA-Shortcut-1.0-Qwen-7B-Q4_0.gguf 4431390976
+     ELYZA-Shortcut-1.0-Qwen-7B-Q4_K_M.gguf 4683073792
+  second-state/ELYZA-japanese-Llama-2-13b-fast-instruct-GGUF downloads=1518 gated=False base=elyza/ELYZA-japanese-Llama-2-13b-fast-instruct
+     ELYZA-japanese-Llama-2-13b-fast-instruct-Q4_0.gguf 7455201792
+     ELYZA-japanese-Llama-2-13b-fast-instruct-Q4_K_M.gguf 7955323392
+  mmnga-o/ELYZA-Thinking-1.0-llm-jp-4-32b-a3b-gguf downloads=1254 gated=False base=elyza/ELYZA-Thinking-1.0-llm-jp-4-32b-a3b
+     ELYZA-Thinking-1.0-llm-jp-4-32b-a3b-Q4_K_M.gguf 21400590592
+  mmnga/ELYZA-japanese-Llama-2-7b-fast-instruct-gguf downloads=1165 gated=False base=None
+     ELYZA-japanese-Llama-2-7b-fast-instruct-q4_0.gguf 3899944192
+     ELYZA-japanese-Llama-2-7b-fast-instruct-q4_K_M.gguf 4155141376
+  na0x2c6/ELYZA-Thinking-1.0-llm-jp-4-32b-a3b-GGUF downloads=1101 gated=False base=elyza/ELYZA-Thinking-1.0-llm-jp-4-32b-a3b
+     ELYZA-Thinking-1.0-llm-jp-4-32b-a3b-Q4_K_M.gguf 21400590688
+  mradermacher/Logical-elyza-llama2-7b-fast-instruct-GGUF downloads=946 gated=False base=Manual-Dataset-Creation-Project/Raicho-7B-v0.1
+     Logical-elyza-llama2-7b-fast-instruct.Q4_K_M.gguf 4081004992
+## llm-jp-4 GGUF
+  llm-jp/llm-jp-4-33b-thinking-gguf downloads=315472 gated=False base=None
+     llm-jp-4-33b-thinking-Q4_K_M.gguf 20163749728
+  OS-Software/llm-jp-4.1-32b-a3b-thinking-uncensored-heretic-GGUF downloads=22427 gated=False base=llm-jp/llm-jp-4.1-32b-a3b-thinking
+     llm-jp-4.1-32b-a3b-thinking-heretic-Q4_K_M.gguf 21522488224
+  mmnga-o/llm-jp-4-8b-instruct-gguf downloads=10562 gated=False base=['llm-jp/llm-jp-4-8b-instruct']
+     llm-jp-4-8b-instruct-Q4_0.gguf 5045359136
+     llm-jp-4-8b-instruct-Q4_K_M.gguf 5304881696
+  llm-jp/llm-jp-4.1-8b-thinking-gguf downloads=10430 gated=False base=None
+     llm-jp-4.1-8b-thinking-Q4_K_M.gguf 5499918304
+  OS-Software/llm-jp-4.1-33b-thinking-uncensored-heretic-GGUF downloads=10143 gated=False base=llm-jp/llm-jp-4.1-33b-thinking
+     llm-jp-4.1-33b-thinking-heretic-Q4_K_M.gguf 20407544640
+  llm-jp/llm-jp-4.1-32b-a3b-thinking-gguf downloads=7442 gated=False base=None
+     llm-jp-4.1-32b-a3b-thinking-Q4_K_M.gguf 21522488192
+  mmnga/llm-jp-3.1-1.8b-instruct4-gguf downloads=5620 gated=False base=['llm-jp/llm-jp-3.1-1.8b-instruct4']
+     llm-jp-3.1-1.8b-instruct4-Q4_0.gguf 1105846560
+     llm-jp-3.1-1.8b-instruct4-Q4_K_M.gguf 1164239136
+  masahiroid/llm-jp-4.1-32b-a3b-thinking-Pyrite-GGUF downloads=3606 gated=False base=llm-jp/llm-jp-4.1-32b-a3b-thinking
+  mmnga-o/ELYZA-Thinking-1.0-llm-jp-4-33b-gguf downloads=3364 gated=False base=elyza/ELYZA-Thinking-1.0-llm-jp-4-33b
+     ELYZA-Thinking-1.0-llm-jp-4-33b-Q4_K_M.gguf 20163750048
+  llm-jp/llm-jp-4.1-33b-thinking-gguf downloads=3213 gated=False base=None
+     llm-jp-4.1-33b-thinking-Q4_K_M.gguf 20407544608
+  hiratagoh/llm-jp-4-32b-a3b-thinking-GGUF downloads=2539 gated=False base=['llm-jp/llm-jp-4-32b-a3b-thinking']
+     llm-jp-4-32b-a3b-thinking-Q4_K_M.gguf 21400590272
+  mmnga/llm-jp-3.1-13b-instruct4-gguf downloads=2218 gated=False base=['llm-jp/llm-jp-3.1-13b-instruct4']
+     llm-jp-3.1-13b-instruct4-Q4_0.gguf 7845980864
+     llm-jp-3.1-13b-instruct4-Q4_K_M.gguf 8346102464
+## japanese abliterated GGUF
+  mradermacher/gemma-4-31B-it-abliterated-Japanese-RP-i1-GGUF downloads=14619 gated=False base=anaaaaaa13421312/gemma-4-31B-it-abliterated-Japanese-RP
+     gemma-4-31B-it-abliterated-Japanese-RP.i1-Q4_0.gguf 17701578176
+     gemma-4-31B-it-abliterated-Japanese-RP.i1-Q4_K_M.gguf 18687063488
+  anaaaaaa13421312/gemma-4-31B-it-abliterated-Japanese-RP-GGUF downloads=7532 gated=False base=['anaaaaaa13421312/gemma-4-31B-it-abliterated-Japanese-RP']
+     exp_for_v1_1/gemma-4-31B-it-abliterated-Japanese-RP-V1_1_Exp_Hybrid-Q4_K_M.gguf 18687062720
+     exp_for_v1_1/gemma-4-31B-it-abliterated-Japanese-RP-V1_1_Exp_Pen-Q4_K_M.gguf 18687062720
+     exp_for_v1_1/gemma-4-31B-it-abliterated-Japanese-RP-V1_1_Exp_Surg3-Q4_K_M.gguf 18687062720
+     exp_for_v1_1/gemma-4-31B-it-abliterated-Japanese-RP-V1_1_Exp_Surg3_1-Q4_K_M.gguf 18687062720
+     gemma-4-31B-it-abliterated-Japanese-RP-CP25-Q4_K_M.gguf 18687062720
+     gemma-4-31B-it-abliterated-Japanese-RP-CP50-Q4_K_M.gguf 18687062720
+     gemma-4-31B-it-abliterated-Japanese-RP-CPMix_40_60-Q4_K_M.gguf 18687062720
+     gemma-4-31B-it-abliterated-Japanese-RP-CPMix_60_40-Q4_K_M.gguf 18687062720
+     gemma-4-31B-it-abliterated-Japanese-RP-CPMix_60_40_Surgical_v1-Q4_K_M.gguf 18687062720
+     gemma-4-31B-it-abliterated-Japanese-RP-CPMix_60_40_Surgical_v2-Q4_K_M.gguf 18687062720
+     gemma-4-31B-it-abliterated-Japanese-RP-CPMix_80_20-Q4_K_M.gguf 18687062720
+     gemma-4-31B-it-abliterated-Japanese-RP-Q4_K_M.gguf 18687062624
+  mradermacher/gemma-4-31B-it-abliterated-Japanese-RP-GGUF downloads=3128 gated=False base=anaaaaaa13421312/gemma-4-31B-it-abliterated-Japanese-RP
+     gemma-4-31B-it-abliterated-Japanese-RP.Q4_K_M.gguf 18687063168
+## Swallow abliterated
+  RichardErkhov/v000000_-_SwallowMaid-8B-L3-SPPO-abliterated-gguf downloads=853 gated=False base=None
+     SwallowMaid-8B-L3-SPPO-abliterated.Q4_0.gguf 4661212352
+     SwallowMaid-8B-L3-SPPO-abliterated.Q4_K_M.gguf 4920734912
+  v000000/SwallowMaid-8B-L3-SPPO-abliterated-Q8_0-GGUF downloads=840 gated=False base=v000000/SwallowMaid-8B-L3-SPPO-abliterated
+  mradermacher/SwallowMaid-8B-L3-SPPO-abliterated-GGUF downloads=378 gated=False base=v000000/SwallowMaid-8B-L3-SPPO-abliterated
+     SwallowMaid-8B-L3-SPPO-abliterated.Q4_K_M.gguf 4920734528
+  mradermacher/SwallowMaid-8B-L3-SPPO-abliterated-i1-GGUF downloads=370 gated=False base=v000000/SwallowMaid-8B-L3-SPPO-abliterated
+     SwallowMaid-8B-L3-SPPO-abliterated.i1-Q4_0.gguf 4675892288
+     SwallowMaid-8B-L3-SPPO-abliterated.i1-Q4_K_M.gguf 4920734784
+  tensorblock/SwallowMaid-8B-L3-SPPO-abliterated-GGUF downloads=194 gated=False base=v000000/SwallowMaid-8B-L3-SPPO-abliterated
+  v000000/SwallowMaid-8B-L3-SPPO-abliterated downloads=49 gated=False base=['x0000001/mergekit-task_arithmetic-vlehhex', 'grimjim/Llama-3-Instruct-abliteration-LoRA-8B']
+## TinySwallow GGUF
+  SakanaAI/TinySwallow-1.5B-Instruct-GGUF downloads=4557 gated=False base=['Qwen/Qwen2.5-1.5B-Instruct']
+  bartowski/TinySwallow-1.5B-Instruct-GGUF downloads=2515 gated=False base=SakanaAI/TinySwallow-1.5B-Instruct
+     TinySwallow-1.5B-Instruct-Q4_0.gguf 937536640
+     TinySwallow-1.5B-Instruct-Q4_K_M.gguf 986049664
+  mmnga/TinySwallow-1.5B-Instruct-gguf downloads=757 gated=False base=['SakanaAI/TinySwallow-1.5B-Instruct']
+     TinySwallow-1.5B-Instruct-Q4_0.gguf 934955872
+     TinySwallow-1.5B-Instruct-Q4_K_M.gguf 986049376
+  mradermacher/TinySwallow-1.5B-Instruct-i1-GGUF downloads=683 gated=False base=SakanaAI/TinySwallow-1.5B-Instruct
+     TinySwallow-1.5B-Instruct.i1-Q4_0.gguf 937537088
+     TinySwallow-1.5B-Instruct.i1-Q4_K_M.gguf 986050112
+  Ss-developer/tinyswallow-v4-meaning-gguf downloads=383 gated=False base=SakanaAI/TinySwallow-1.5B-Instruct
+     model-q4_k_m.gguf 986048288
+  mradermacher/TinySwallow-Stratos-1.5B-GGUF downloads=365 gated=False base=EQUES/TinySwallow-Stratos-1.5B
+     TinySwallow-Stratos-1.5B.Q4_K_M.gguf 986049120
+  tensorblock/TinySwallow-1.5B-Instruct-GGUF downloads=364 gated=False base=SakanaAI/TinySwallow-1.5B-Instruct
+  mradermacher/TinySwallow-1.5B-Instruct-GGUF downloads=293 gated=False base=SakanaAI/TinySwallow-1.5B-Instruct
+     TinySwallow-1.5B-Instruct.Q4_K_M.gguf 986049856
+  mradermacher/TinySwallow-1.5B-i1-GGUF downloads=290 gated=False base=SakanaAI/TinySwallow-1.5B
+     TinySwallow-1.5B.i1-Q4_0.gguf 937536096
+     TinySwallow-1.5B.i1-Q4_K_M.gguf 986049120
+  mmnga/TinySwallow-1.5B-gguf downloads=279 gated=False base=['SakanaAI/TinySwallow-1.5B-gguf']
+     TinySwallow-1.5B-Q4_0.gguf 934954944
+     TinySwallow-1.5B-Q4_K_M.gguf 986048448
+  tensorblock/TinySwallow-1.5B-GGUF downloads=276 gated=False base=SakanaAI/TinySwallow-1.5B
+  featherless-ai-quants/SakanaAI-TinySwallow-1.5B-Instruct-GGUF downloads=225 gated=False base=SakanaAI/TinySwallow-1.5B-Instruct
+     SakanaAI-TinySwallow-1.5B-Instruct-Q4_K_M.gguf 986049408
