@@ -1,3 +1,9 @@
 test/wl-*.js
 !test/wl-0.2.79.js
 __pycache__/
+android/app/src/main/jniLibs/
+android/app/src/main/assets/
+android/app/src/main/res/mipmap-*/
+android/.gradle/
+android/build/
+android/app/build/

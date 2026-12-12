@@ -50,6 +50,19 @@ const CUSTOM = !(HF_USER && QWEN3_ABL_READY) ? [] : [abl("q4f16_1", 3431.59), ab
 const APP_CONFIG = { ...webllm.prebuiltAppConfig, model_list: [...webllm.prebuiltAppConfig.model_list, ...CUSTOM] };
 if (CUSTOM.length) MODELS.splice(MODELS.findIndex((m) => m.base === "Qwen2.5-1.5B-Instruct"), 0, { base: "Qwen2.5-1.5B-abliterated", big: 116686848, fixedId: "Qwen2.5-1.5B-abliterated-q4f16_1-MLC", f16Only: true, name: "制限なし・スマホ向け（Qwen2.5 1.5B 改造版）", note: "「標準・スマホ向け（Qwen2.5 1.5B）」から「断る」性質を取り除き、さらに素直に答えるよう調整された改造版です（Gökdeniz Gülmez が公開した Josiefied を、このアプリ用に変換）。多くのスマホのGPUで正しく動きます。", think: false, sys: true });
 if (CUSTOM.length) MODELS.splice(1, 0, { base: "Qwen3-4B-abliterated", big: 194478080, name: "制限なし（Qwen3 4B 改造版）", note: "「高性能（Qwen3 4B）」から「断る」性質を取り除いた改造版です（mlabonne が公開したものを、このアプリ用に変換）。ほとんどの話題に応じますが、少し賢さが落ちることがあります。", think: true, sys: true });
+
+/* ---------- スマホアプリ（Android）で動いているとき ---------- */
+// アプリ版では、AIを端末の中の llama-server（127.0.0.1）で動かす。GPUの128MBの上限がないので大きなAIも使える。
+const NATIVE = typeof window.ManabuNative !== "undefined";
+const NATIVE_MODELS = [
+  { base: "qwen35-4b-abliterated", name: "制限なし 4B（Qwen3.5 4B 改造版）", size: 2707514688,
+    url: "https://huggingface.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF/resolve/main/Huihui-Qwen3.5-4B-abliterated.Q4_K_M.gguf",
+    note: "Qwen3.5 4B から「断る」性質を取り除いた改造版です（huihui-ai 作、mradermacher が GGUF 化）。速さと賢さのバランスがよいAIです。", think: true, sys: true },
+  { base: "qwen35-9b-abliterated", name: "制限なし 9B（Qwen3.5 9B 改造版）", size: 5627045248,
+    url: "https://huggingface.co/mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF/resolve/main/Huihui-Qwen3.5-9B-abliterated.Q4_K_M.gguf",
+    note: "Qwen3.5 9B の改造版です（huihui-ai 作、mradermacher が GGUF 化）。4Bより賢く日本語も自然ですが、返事は遅めで、メモリを多く使います。", think: true, sys: true },
+];
+if (NATIVE) { MODELS.length = 0; MODELS.push(...NATIVE_MODELS.map((m) => ({ ...m, fixedId: m.base }))); }
 const GREET = "こんにちは。話しながら、あなたのことを少しずつ覚えていきます。覚えたことは「路線図」タブに載り、いつでも直したり消したりできます。\nまずは、呼ばれたい名前や最近夢中になっていることを教えてください。";
 const CHIPS = ["自己紹介をさせて", "私に質問して", "私について何を知ってる？", "もっと短く答えて"];
 
@@ -212,7 +225,7 @@ function setState(t, ok) { $("engineState").textContent = t; $("engineState").cl
 const usableModels = () => { const l = MODELS.filter((m) => !(m.f16Only && !f16) && !(m.big > maxBind)); return l.length ? l : MODELS.slice(-1); };
 function fillModelSelects() {
   const opts = usableModels().map((m) => {
-    const mb = vramOf(modelId(m));
+    const mb = m.size ? m.size / 1048576 : vramOf(modelId(m));
     return `<option value="${m.base}">${esc(m.name)}${mb ? `（目安 ${(mb / 1024).toFixed(1)}GB）` : ""}</option>`;
   }).join("");
   $("modelSel").innerHTML = opts;
@@ -230,6 +243,7 @@ function modelHint() { $("modelHint").textContent = modelOf($("modelSel").value)
 $("modelSel").addEventListener("change", modelHint);
 
 async function checkGPU() {
+  if (NATIVE) { gpuOk = true; gpuInfo = "CPU（アプリ版）"; return true; }
   if (MOCK) { gpuOk = true; maxBind = Number(new URLSearchParams(location.search).get("maxbind")) || Infinity; return true; }
   try {
     if (!navigator.gpu) throw 0;
@@ -259,7 +273,9 @@ async function loadModel(base) {
   }, 5000);
   try {
     await dropEngine(); renderChat();
-    if (MOCK) {
+    if (NATIVE) {
+      engine = await nativeLoad(m);
+    } else if (MOCK) {
       for (let p = 0; p <= 1; p += 0.25) { progress({ progress: p, text: "仮のAIを準備中" }); await new Promise((r) => setTimeout(r, 120)); }
       engine = mockEngine();
     } else {
@@ -294,6 +310,76 @@ async function loadModel(base) {
     renderChat();
   }
 }
+// アプリ版：ダウンロード → llama-server の起動 → OpenAI 互換の API で会話
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const nstat = () => JSON.parse(ManabuNative.status());
+async function nativeLoad(m) {
+  if (!ManabuNative.hasModel(m.base)) {
+    const st = nstat();
+    if (st.freeBytes && st.freeBytes < m.size * 1.05) throw new Error(`空き容量が足りません（あと${((m.size * 1.05 - st.freeBytes) / 1024 ** 3).toFixed(1)}GB必要）`);
+    ManabuNative.download(m.base, m.url, m.size);
+    await sleep(500);
+    for (;;) {
+      const d = nstat().download;
+      if (d.id === m.base && d.state === "done") break;
+      if (d.state === "error") throw new Error("ダウンロードに失敗しました：" + d.error);
+      if (d.state === "running" && d.id !== m.base) throw new Error("別のAIをダウンロード中です");
+      const total = d.total || m.size;
+      progress({ progress: d.done / total, text: `${Math.round(d.done / 1048576)}MB fetched` });
+      await sleep(700);
+    }
+  }
+  ManabuNative.start(m.base);
+  const t0 = Date.now();
+  for (;;) {
+    await sleep(600);
+    const s = nstat().server;
+    if (s.state === "ready" && s.id === m.base) break;
+    if (s.state === "error") throw new Error("AIを起動できませんでした：" + s.error);
+    progress({ progress: Math.min(0.95, (Date.now() - t0) / 30000), text: "Loading model from cache" });
+  }
+  progress({ progress: 1, text: "Finish" });
+  return nativeEngine();
+}
+function nativeEngine() {
+  const url = `http://127.0.0.1:${nstat().server.port}/v1/chat/completions`;
+  let ctrl = null;
+  return {
+    async unload() { ctrl?.abort(); },
+    interruptGenerate() { ctrl?.abort(); },
+    chat: { completions: { async create(req) {
+      const body = { messages: req.messages, temperature: req.temperature ?? 0.7, max_tokens: req.max_tokens, stream: !!req.stream };
+      if (req.extra_body && "enable_thinking" in req.extra_body) body.chat_template_kwargs = { enable_thinking: req.extra_body.enable_thinking };
+      if (req.response_format) {
+        let sc = req.response_format.schema;
+        while (typeof sc === "string") sc = JSON.parse(sc);
+        body.response_format = sc ? { type: "json_schema", json_schema: { name: "facts", schema: sc } } : { type: "json_object" };
+      }
+      ctrl = new AbortController();
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: ctrl.signal });
+      if (!r.ok) throw new Error(`AIの応答エラー ${r.status}: ${(await r.text()).slice(0, 200)}`);
+      if (!req.stream) return await r.json();
+      const reader = r.body.getReader(), dec = new TextDecoder();
+      return (async function* () {
+        let buf = "";
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) return;
+          buf += dec.decode(value, { stream: true });
+          let i;
+          while ((i = buf.indexOf("\n")) >= 0) {
+            const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+            if (!line.startsWith("data:")) continue;
+            const d = line.slice(5).trim();
+            if (d === "[DONE]") return;
+            try { yield JSON.parse(d); } catch {}
+          }
+        }
+      })();
+    } } },
+  };
+}
+
 // 読み込みがどこで止まったか分かるように、最後に進んだ時刻と段階を覚えておく
 let progAt = 0, progStage = "";
 function progress(r) {
@@ -317,6 +403,7 @@ $("switchModel").addEventListener("click", () => { $("modelSel").value = $("mode
 $("delModel").addEventListener("click", async () => {
   const m = modelOf($("modelSel2").value), id = modelId(m);
   if (loadedId === id && engine) { await dropEngine(); setState("AI未準備"); renderChat(); }
+  if (NATIVE) { const ok = ManabuNative.deleteModel(m.base); $("modelNow").textContent = ok ? `「${m.name}」のダウンロード済みデータを削除しました。` : "削除するデータはありませんでした。"; if (ls.get("manabu.ready", "") === m.base) ls.set("manabu.ready", ""); storageInfo(); return; }
   try { await webllm.deleteModelAllInfoInCache(id, APP_CONFIG); $("modelNow").textContent = `「${m.name}」のダウンロード済みデータを削除しました。`; } catch { $("modelNow").textContent = "削除できませんでした。"; }
   if (ls.get("manabu.ready", "") === m.base) ls.set("manabu.ready", "");
   storageInfo();
@@ -376,6 +463,7 @@ async function send(text) {
 # この人について学んだこと
 ${factsText()}`;
   const node = () => $("log").querySelector(`.msg[data-i="${msgs.length - 1}"]`);
+  if (NATIVE) ManabuNative.busy(true);
   try {
     const stream = await engine.chat.completions.create(reqExtra(m, { messages: buildMessages(sys, history(), m), stream: true, temperature: 0.7, max_tokens: 600 }));
     let raw = "";
@@ -399,16 +487,19 @@ ${factsText()}`;
       loadModel(m.base);
       return;
     }
+    if (NATIVE) ManabuNative.busy(false);
     ai.content = "返事を作れませんでした。もう一度送ってみてください。（" + msg.slice(0, 80) + "）";
     saveChat(); renderChat(); return;
   }
   saveChat();
-  if ($("pause").checked) { busy = false; renderChat(); return; }
+  if (NATIVE && document.hidden) ManabuNative.notify("返事ができました", ai.content.slice(0, 120));
+  if ($("pause").checked) { busy = false; if (NATIVE) ManabuNative.busy(false); renderChat(); return; }
   ai.learning = true;
   renderChat();
   try { await learn(text, prevAI, ai, m); } catch {}
   ai.learning = false;
   busy = false;
+  if (NATIVE) ManabuNative.busy(false);
   saveChat();
   renderChat();
 }
@@ -533,6 +624,11 @@ function mockEngine() {
 }
 
 /* ---------- 起動 ---------- */
+if (NATIVE) {
+  // アプリ版では使わない設定（GPUまわり）を隠す
+  $("f32").closest("label").hidden = true; $("f32Note").hidden = true;
+  $("setupNote").textContent = "初回だけAI本体をダウンロードします（Wi-Fi推奨）。AIはこのスマホの中だけで動き、画面を閉じても返事作りを続けます。";
+}
 fillModelSelects();
 learnUI();
 renderChat();
@@ -552,7 +648,7 @@ route();
   const ready = ls.get("manabu.ready", "");
   if (ready && usableModels().some((m) => m.base === ready)) {
     let cached = MOCK;
-    try { if (!MOCK) cached = await webllm.hasModelInCache(modelId(modelOf(ready)), APP_CONFIG); } catch {}
+    try { if (NATIVE) cached = ManabuNative.hasModel(ready); else if (!MOCK) cached = await webllm.hasModelInCache(modelId(modelOf(ready)), APP_CONFIG); } catch {}
     if (cached) loadModel(ready);
   }
 })();
@@ -569,4 +665,4 @@ route();
     if (n) console.log("removed old model files:", n);
   } catch {}
 })();
-if ("serviceWorker" in navigator && !MOCK) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator && !MOCK && !NATIVE) navigator.serviceWorker.register("sw.js").catch(() => {});

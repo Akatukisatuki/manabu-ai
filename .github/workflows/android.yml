@@ -1,0 +1,117 @@
+# スマホアプリ（Android）を組み立てて、GitHub の Releases に置く。
+# 署名の鍵は、リポジトリの Secrets「ANDROID_KEY_PASSWORD」を合言葉にして暗号化し、android/release.keystore.enc に保存する。
+name: android
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [android/**, app.js, index.html, style.css, worker.js, vendor/**, .github/workflows/android.yml]
+permissions:
+  contents: write
+concurrency: android
+env:
+  LLAMA_TAG: b13209
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: Restore llama-server
+        id: llama-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: llama-out
+          key: llama-server-${{ env.LLAMA_TAG }}-arm64-v1
+      - name: Build llama-server for Android (arm64)
+        if: steps.llama-cache.outputs.cache-hit != 'true'
+        run: |
+          set -o pipefail
+          mkdir -p logs llama-out
+          git clone --depth 1 --branch "$LLAMA_TAG" https://github.com/ggml-org/llama.cpp llama.cpp 2>&1 | tail -2
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          echo "NDK: $NDK"
+          cmake -S llama.cpp -B llama.cpp/build-android \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DANDROID_STL=c++_static \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+            -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16+i8mm -DGGML_OPENMP=OFF \
+            -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
+            -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_SERVER=ON 2>&1 | tee logs/cmake.log | tail -20
+          cmake --build llama.cpp/build-android --target llama-server -j 4 2>&1 | tee logs/build.log | tail -20
+          cp llama.cpp/build-android/bin/llama-server llama-out/
+          "$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip llama-out/llama-server
+          ls -la llama-out
+      - name: Save llama-server
+        if: steps.llama-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: llama-out
+          key: llama-server-${{ env.LLAMA_TAG }}-arm64-v1
+      - name: Put the web app and llama-server into the app
+        run: |
+          mkdir -p logs
+          J=android/app/src/main/jniLibs/arm64-v8a; W=android/app/src/main/assets/www; R=android/app/src/main/res/mipmap-xxxhdpi
+          mkdir -p $J $W/vendor $R
+          cp llama-out/llama-server $J/libllama_server.so
+          cp index.html app.js style.css worker.js manifest.webmanifest icon-192.png icon-512.png $W/
+          cp vendor/web-llm.js $W/vendor/
+          cp icon-192.png $R/ic_launcher.png
+          file $J/libllama_server.so || true
+      - name: Prepare signing key
+        env:
+          PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$PW" ]; then echo "SIGN=none" >> $GITHUB_ENV; echo "no signing password yet"; exit 0; fi
+          if [ ! -f android/release.keystore.enc ]; then
+            keytool -genkeypair -keystore /tmp/release.jks -storepass "$PW" -keypass "$PW" -alias manabu \
+              -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=manabu-ai" -noprompt
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in /tmp/release.jks -out android/release.keystore.enc -pass env:PW
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add android/release.keystore.enc
+            git commit -m "Add the encrypted app signing key"
+            git push origin HEAD:main
+          else
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in android/release.keystore.enc -out /tmp/release.jks -pass env:PW
+          fi
+          echo "SIGN=yes" >> $GITHUB_ENV
+          echo "KEYSTORE_FILE=/tmp/release.jks" >> $GITHUB_ENV
+      - name: Build APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          set -o pipefail
+          if [ "$SIGN" != "yes" ]; then unset KEYSTORE_FILE; fi
+          gradle -p android assembleRelease --no-daemon --stacktrace 2>&1 | tee logs/gradle.log | tail -40
+          ls -la android/app/build/outputs/apk/release/
+      - name: Publish release
+        if: env.SIGN == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk manabu-ai.apk
+          gh release create "app-${{ github.run_number }}" manabu-ai.apk --title "あなたを学ぶAI（アプリ版） ${{ github.run_number }}" \
+            --notes "スマホ（Android）用のアプリです。manabu-ai.apk をダウンロードしてインストールしてください。" --latest
+      - name: Save build status
+        if: always()
+        run: |
+          mkdir -p logs
+          { echo "run ${{ github.run_id }} #${{ github.run_number }} sign=${SIGN:-?}"; ls -la android/app/build/outputs/apk/release/ 2>&1; } > logs/summary.txt
+          for f in logs/*.log; do [ -f "$f" ] && tail -c 60000 "$f" > "$f.tail" && rm "$f"; done
+          cp -r logs /tmp/logs
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q --orphan android-status
+          git rm -rq --cached . >/dev/null 2>&1 || true
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp /tmp/logs/* .
+          git add -A && git commit -qm "android ${{ github.run_id }}" && git push -qf origin android-status
