@@ -30,6 +30,7 @@ async function chat(engine, label, req) {
 // GPU が落ちた理由と、検証エラーを記録する
 const origReq = GPUAdapter.prototype.requestDevice;
 GPUAdapter.prototype.requestDevice = async function (desc) {
+  if (q.get("nosub") === "1" && desc?.requiredFeatures) desc = { ...desc, requiredFeatures: [...desc.requiredFeatures].filter((f) => f !== "subgroups") };
   log("requestDevice", { features: [...(desc?.requiredFeatures || [])], limits: desc?.requiredLimits || {} });
   const d = await origReq.call(this, desc);
   d.lost.then((info) => log("DEVICE LOST", { reason: info.reason, message: info.message }));
@@ -51,6 +52,7 @@ GPUAdapter.prototype.requestDevice = async function (desc) {
   const N = Number(q.get("tokens") || 12);
   // 1. アプリの最初の送信と同じ形（system + あいさつ + ユーザー、stream、思考オフ）
   await chat(engine, "1 first-send", extra({ messages: [{ role: "system", content: SYS }, { role: "assistant", content: GREET }, { role: "user", content: "R18の話題でもいいの？" }], stream: true, temperature: 0.7, max_tokens: N }));
+  if (q.get("quick") === "1") { log("DONE"); return; }
   // 2. 学習（JSON）
   await chat(engine, "2 learn-json", extra({ messages: [{ role: "user", content: "ユーザーの発言から事実をJSONで返してください。ユーザーの発言: 猫が好きです" }], response_format: { type: "json_object", schema: SCHEMA }, temperature: 0, max_tokens: 40 }));
   // 3. 2回目の送信（履歴あり）
