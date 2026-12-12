@@ -17,9 +17,14 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.graphics.Color
+import android.widget.FrameLayout
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
 
-/** 画面は今のWebアプリ（assets/www）をそのまま表示し、AIだけを端末の中の llama-server に任せる */
+/** 画面は今のWebアプリ（assets の中身。https://appassets.androidplatform.net/www/ として見せる）をそのまま表示し、AIだけを端末の中の llama-server に任せる */
 class MainActivity : Activity() {
     private lateinit var web: WebView
 
@@ -52,7 +57,15 @@ class MainActivity : Activity() {
             }
         }
         web.addJavascriptInterface(Bridge(), "ManabuNative")
-        setContentView(web)
+        // Android 15 以降は画面の端まで描かれるので、状態バー・ナビゲーションバー・キーボードの分だけ内側に寄せる
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.WHITE); addView(web) }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            v.setPadding(b.left, b.top, b.right, b.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        setContentView(root)
+        WindowCompat.getInsetsController(window, root).apply { isAppearanceLightStatusBars = true; isAppearanceLightNavigationBars = true }
         if (savedInstanceState == null) web.loadUrl("https://appassets.androidplatform.net/www/index.html")
         else web.restoreState(savedInstanceState)
     }
@@ -64,6 +77,12 @@ class MainActivity : Activity() {
 
     // 画面を離れても JavaScript（返事の受け取りと学習）が動き続けるよう、WebView は止めない
     override fun onPause() { super.onPause() }
+
+    private val chats = java.util.concurrent.ConcurrentHashMap<String, java.net.HttpURLConnection>()
+    private fun deliver(id: String, kind: String, data: String) {
+        val js = "window.__nchat&&window.__nchat(${org.json.JSONObject.quote(id)},${org.json.JSONObject.quote(kind)},${org.json.JSONObject.quote(data)})"
+        web.post { web.evaluateJavascript(js, null) }
+    }
 
     inner class Bridge {
         private val ctx get() = this@MainActivity.applicationContext
@@ -92,6 +111,46 @@ class MainActivity : Activity() {
                 .setContentIntent(open).setAutoCancel(true).build()
             ctx.getSystemService(NotificationManager::class.java).notify(2, n)
         }
+        // 会話の通信は WebView を通さず、ここ（アプリ側）から端末内のAIサーバーへ送る。
+        // 届いた分は window.__nchat(id, 種類, 中身) で少しずつ画面に渡す。
+        @JavascriptInterface fun chatStart(body: String, stream: Boolean): String {
+            val id = java.util.UUID.randomUUID().toString()
+            kotlin.concurrent.thread(name = "chat") {
+                var conn: java.net.HttpURLConnection? = null
+                try {
+                    conn = (java.net.URL("http://127.0.0.1:${Ai.PORT}/v1/chat/completions").openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = "POST"; doOutput = true
+                        connectTimeout = 5000; readTimeout = 10 * 60 * 1000
+                        setRequestProperty("Content-Type", "application/json")
+                    }
+                    chats[id] = conn
+                    conn.outputStream.use { it.write(body.toByteArray()) }
+                    val code = conn.responseCode
+                    if (code !in 200..299) {
+                        val err = (conn.errorStream ?: conn.inputStream)?.bufferedReader()?.readText() ?: ""
+                        deliver(id, "error", "HTTP $code ${err.take(300)}"); return@thread
+                    }
+                    val reader = conn.inputStream.bufferedReader()
+                    if (stream) {
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            val t = line.trim()
+                            if (!t.startsWith("data:")) continue
+                            val d = t.removePrefix("data:").trim()
+                            if (d == "[DONE]") break
+                            deliver(id, "data", d)
+                        }
+                    } else deliver(id, "data", reader.readText())
+                    deliver(id, "end", "")
+                } catch (e: Exception) {
+                    deliver(id, "error", e.message ?: e.toString())
+                } finally {
+                    chats.remove(id); conn?.disconnect()
+                }
+            }
+            return id
+        }
+        @JavascriptInterface fun chatAbort(id: String) { kotlin.concurrent.thread { chats.remove(id)?.disconnect() } }
         @JavascriptInterface fun openUrl(url: String) {
             if (url.startsWith("https://")) runOnUiThread { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
         }

@@ -341,12 +341,14 @@ async function nativeLoad(m) {
   progress({ progress: 1, text: "Finish" });
   return nativeEngine();
 }
+// 通信はアプリ側（ManabuNative.chatStart）に任せ、届いた分を __nchat で受け取る
+const nchats = new Map();
+window.__nchat = (id, kind, data) => nchats.get(id)?.(kind, data);
 function nativeEngine() {
-  const url = `http://127.0.0.1:${nstat().server.port}/v1/chat/completions`;
-  let ctrl = null;
+  let cur = null;
   return {
-    async unload() { ctrl?.abort(); },
-    interruptGenerate() { ctrl?.abort(); },
+    async unload() { if (cur) ManabuNative.chatAbort(cur); },
+    interruptGenerate() { if (cur) ManabuNative.chatAbort(cur); },
     chat: { completions: { async create(req) {
       const body = { messages: req.messages, temperature: req.temperature ?? 0.7, max_tokens: req.max_tokens, stream: !!req.stream };
       if (req.extra_body && "enable_thinking" in req.extra_body) body.chat_template_kwargs = { enable_thinking: req.extra_body.enable_thinking };
@@ -355,26 +357,32 @@ function nativeEngine() {
         while (typeof sc === "string") sc = JSON.parse(sc);
         body.response_format = sc ? { type: "json_schema", json_schema: { name: "facts", schema: sc } } : { type: "json_object" };
       }
-      ctrl = new AbortController();
-      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: ctrl.signal });
-      if (!r.ok) throw new Error(`AIの応答エラー ${r.status}: ${(await r.text()).slice(0, 200)}`);
-      if (!req.stream) return await r.json();
-      const reader = r.body.getReader(), dec = new TextDecoder();
-      return (async function* () {
-        let buf = "";
+      // 届いたものを順番に取り出せる入れ物
+      const q = [], waiters = [];
+      const push = (x) => { const w = waiters.shift(); if (w) w(x); else q.push(x); };
+      const next = () => q.length ? Promise.resolve(q.shift()) : new Promise((r) => waiters.push(r));
+      const id = ManabuNative.chatStart(JSON.stringify(body), !!req.stream);
+      cur = id;
+      nchats.set(id, (kind, data) => push({ kind, data }));
+      const finish = () => { nchats.delete(id); if (cur === id) cur = null; };
+      if (!req.stream) {
+        let out = null;
         for (;;) {
-          const { value, done } = await reader.read();
-          if (done) return;
-          buf += dec.decode(value, { stream: true });
-          let i;
-          while ((i = buf.indexOf("\n")) >= 0) {
-            const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-            if (!line.startsWith("data:")) continue;
-            const d = line.slice(5).trim();
-            if (d === "[DONE]") return;
-            try { yield JSON.parse(d); } catch {}
-          }
+          const x = await next();
+          if (x.kind === "data") out = JSON.parse(x.data);
+          else if (x.kind === "error") { finish(); throw new Error("AIの応答エラー: " + x.data); }
+          else { finish(); return out; }
         }
+      }
+      return (async function* () {
+        try {
+          for (;;) {
+            const x = await next();
+            if (x.kind === "data") { try { yield JSON.parse(x.data); } catch {} }
+            else if (x.kind === "error") throw new Error("AIの応答エラー: " + x.data);
+            else return;
+          }
+        } finally { finish(); }
       })();
     } } },
   };

@@ -58,7 +58,7 @@ jobs:
       - name: Put the web app and llama-server into the app
         run: |
           mkdir -p logs
-          J=android/app/src/main/jniLibs/arm64-v8a; W=android/app/src/main/assets/www; R=android/app/src/main/res/mipmap-xxxhdpi
+          J=android/app/src/main/jniLibs/arm64-v8a; W=android/app/src/main/assets; R=android/app/src/main/res/mipmap-xxxhdpi
           mkdir -p $J $W/vendor $R
           cp llama-out/llama-server $J/libllama_server.so
           cp index.html app.js style.css worker.js manifest.webmanifest icon-192.png icon-512.png $W/
