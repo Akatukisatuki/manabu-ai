@@ -27,6 +27,15 @@ async function chat(engine, label, req) {
     return true;
   } catch (e) { log(label, "ERROR", errInfo(e)); return false; }
 }
+// GPU が落ちた理由と、検証エラーを記録する
+const origReq = GPUAdapter.prototype.requestDevice;
+GPUAdapter.prototype.requestDevice = async function (desc) {
+  log("requestDevice", { features: [...(desc?.requiredFeatures || [])], limits: desc?.requiredLimits || {} });
+  const d = await origReq.call(this, desc);
+  d.lost.then((info) => log("DEVICE LOST", { reason: info.reason, message: info.message }));
+  d.addEventListener("uncapturederror", (ev) => log("GPU ERROR", { type: ev.error?.constructor?.name, message: String(ev.error?.message || "").slice(0, 1500) }));
+  return d;
+};
 (async () => {
   log("model", MODEL, "worker", USE_WORKER);
   const a = await navigator.gpu?.requestAdapter();

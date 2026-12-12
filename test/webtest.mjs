@@ -8,7 +8,7 @@ for (const c of cfg.cases) {
   const name = `${c.model}${c.worker ? "-worker" : ""}`;
   const lines = [];
   const p = await b.newPage();
-  p.on("console", (m) => { const t = m.text(); if (t.startsWith("[T]") || m.type() === "error" || /error|dispos/i.test(t)) { lines.push(`${m.type()}: ${t}`); console.log(name, t.slice(0, 300)); } });
+  p.on("console", (m) => { const t = m.text(); if (lines.length < 400) { lines.push(`${m.type()}: ${t}`); console.log(name, t.slice(0, 300)); } });
   p.on("pageerror", (e) => lines.push("pageerror: " + e.stack));
   await p.goto(`http://localhost:8000/test/webtest.html?model=${encodeURIComponent(c.model)}&worker=${c.worker ? 1 : 0}&tokens=${cfg.tokens || 12}`);
   try { await p.waitForFunction(() => document.getElementById("out").textContent.includes("DONE"), null, { timeout: (cfg.minutes || 25) * 60000 }); }
