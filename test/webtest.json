@@ -1,24 +1,18 @@
 {
-  "run": 4,
+  "run": 5,
   "tokens": 4,
   "quick": true,
-  "minutes": 12,
+  "minutes": 20,
   "cases": [
     {
-      "model": "Qwen3-0.6B-q4f32_1-MLC",
-      "nosub": true
+      "model": "Qwen3.5-0.8B-q4f32_1-MLC",
+      "args": [
+        "--disable-gpu-watchdog"
+      ]
     },
     {
       "model": "Qwen3.5-0.8B-q4f32_1-MLC",
-      "nosub": true
-    },
-    {
-      "model": "Qwen3-0.6B-q4f32_1-MLC",
-      "lib": "0.2.84"
-    },
-    {
-      "model": "Qwen3-0.6B-q4f32_1-MLC",
-      "lib": "0.2.86"
+      "pcs": 32
     }
   ]
 }

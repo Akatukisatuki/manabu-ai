@@ -38,7 +38,7 @@ GPUAdapter.prototype.requestDevice = async function (desc) {
   return d;
 };
 (async () => {
-  log("model", MODEL, "worker", USE_WORKER, "lib", q.get("lib") || "vendor");
+  log("model", MODEL, "worker", USE_WORKER, "lib", q.get("lib") || "vendor", "pcs", q.get("pcs"));
   const a = await navigator.gpu?.requestAdapter();
   log("adapter features", [...(a?.features || [])].includes("shader-f16") ? "f16" : "no-f16");
   let engine;
@@ -46,7 +46,7 @@ GPUAdapter.prototype.requestDevice = async function (desc) {
     const opts = { initProgressCallback: (r) => { if (/Finish|cache|%/.test(r.text) && Math.random() < 0.05) log("progress", r.text.slice(0, 80)); } };
     engine = USE_WORKER
       ? await webllm.CreateWebWorkerMLCEngine(new Worker(new URL("../worker.js", import.meta.url), { type: "module" }), MODEL, opts)
-      : await webllm.CreateMLCEngine(MODEL, opts);
+      : await webllm.CreateMLCEngine(MODEL, opts, q.get("pcs") ? { prefill_chunk_size: Number(q.get("pcs")) } : undefined);
     log("loaded");
   } catch (e) { log("LOAD ERROR", errInfo(e)); log("DONE"); return; }
   const N = Number(q.get("tokens") || 12);
