@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GPUチェック</title></head>
+<body style="font:16px sans-serif;padding:12px"><h3>GPUチェック</h3><p id="sum" style="font-size:20px;font-weight:bold">調べています…</p><pre id="out" style="white-space:pre-wrap;font-size:12px"></pre>
+<script type="module">
+// 大きなGPUメモリ（128MB超）を正しく読めるかを、AIを使わずに確かめるページ
+const out = document.getElementById("out");
+const log = (s) => { out.textContent += s + "\n"; console.log(s); };
+const MB = 1048576;
+try {
+  const a = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+  const info = a.info || {};
+  log(`GPU: ${info.vendor} / ${info.architecture} / ${info.device} / ${info.description}`);
+  log(`features: ${[...a.features].join(", ")}`);
+  for (const k of ["maxBufferSize", "maxStorageBufferBindingSize", "maxComputeWorkgroupStorageSize", "maxComputeInvocationsPerWorkgroup", "maxStorageBuffersPerShaderStage"]) log(`${k}: ${a.limits[k]}${a.limits[k] > MB ? `（${Math.round(a.limits[k] / MB)}MB）` : ""}`);
+  const dev = await a.requestDevice({ requiredLimits: { maxBufferSize: a.limits.maxBufferSize, maxStorageBufferBindingSize: a.limits.maxStorageBufferBindingSize } });
+  dev.lost.then((i) => log("DEVICE LOST " + i.message));
+  dev.addEventListener("uncapturederror", (e) => log("GPU ERROR " + e.error.message));
+  const code = `
+    @group(0) @binding(0) var<storage, read> big: array<u32>;
+    @group(0) @binding(1) var<storage, read> idx: array<u32>;
+    @group(0) @binding(2) var<storage, read_write> res: array<u32>;
+    @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3<u32>) {
+      if (g.x < arrayLength(&idx)) { res[g.x] = big[idx[g.x]]; }
+    }`;
+  const pipe = dev.createComputePipeline({ layout: "auto", compute: { module: dev.createShaderModule({ code }), entryPoint: "main" } });
+  const results = [];
+  for (const sizeMB of [64, 120, 160, 200, 300]) {
+    const bytes = sizeMB * MB;
+    if (bytes > a.limits.maxStorageBufferBindingSize || bytes > a.limits.maxBufferSize) { log(`${sizeMB}MB: 上限を超えるので省略`); continue; }
+    const n = bytes / 4;
+    const big = dev.createBuffer({ size: bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    const chunk = 4 * MB / 4; // 4MBずつ「位置の番号」を書き込む
+    for (let s = 0; s < n; s += chunk) { const arr = new Uint32Array(Math.min(chunk, n - s)); for (let i = 0; i < arr.length; i++) arr[i] = s + i; dev.queue.writeBuffer(big, s * 4, arr); }
+    const idxs = new Uint32Array(64);
+    for (let i = 0; i < 64; i++) idxs[i] = Math.min(n - 1, Math.floor((n - 1) * i / 63));
+    const ib = dev.createBuffer({ size: idxs.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }); dev.queue.writeBuffer(ib, 0, idxs);
+    const rb = dev.createBuffer({ size: idxs.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+    const rd = dev.createBuffer({ size: idxs.byteLength, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const bg = dev.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: big } }, { binding: 1, resource: { buffer: ib } }, { binding: 2, resource: { buffer: rb } }] });
+    const enc = dev.createCommandEncoder(); const p = enc.beginComputePass(); p.setPipeline(pipe); p.setBindGroup(0, bg); p.dispatchWorkgroups(1); p.end();
+    enc.copyBufferToBuffer(rb, 0, rd, 0, idxs.byteLength); dev.queue.submit([enc.finish()]);
+    await rd.mapAsync(GPUMapMode.READ); const got = new Uint32Array(rd.getMappedRange().slice(0)); rd.unmap();
+    let bad = 0, firstBad = -1; for (let i = 0; i < 64; i++) if (got[i] !== idxs[i]) { bad++; if (firstBad < 0) firstBad = i; }
+    const msg = bad ? `NG（64か所中${bad}か所が違う。最初は位置 ${Math.round(idxs[firstBad] * 4 / MB)}MB 付近：期待 ${idxs[firstBad]} → 実際 ${got[firstBad]}）` : "OK";
+    log(`${sizeMB}MB: ${msg}`); results.push([sizeMB, !bad]);
+    big.destroy(); ib.destroy(); rb.destroy(); rd.destroy();
+  }
+  const ng = results.filter((r) => !r[1]).map((r) => r[0] + "MB");
+  document.getElementById("sum").textContent = ng.length ? `大きいメモリで読み違いがあります（${ng.join("、")}）` : "どの大きさでも正しく読めました";
+} catch (e) { log("ERROR " + (e?.message || e)); document.getElementById("sum").textContent = "エラー：" + (e?.message || e); }
+</script></body></html>
