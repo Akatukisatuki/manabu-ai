@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>webtest</title></head>
+<body><pre id="out"></pre>
+<script type="module">
+// アプリと同じ順番で WebLLM にお願いを送り、失敗したときの詳しい記録を残す試験ページ
+import * as webllm from "../vendor/web-llm.js";
+const q = new URLSearchParams(location.search);
+const MODEL = q.get("model") || "Qwen3.5-0.8B-q4f32_1-MLC";
+const USE_WORKER = q.get("worker") === "1";
+const log = (...a) => { const s = a.map((x) => typeof x === "string" ? x : JSON.stringify(x)).join(" "); console.log("[T] " + s); document.getElementById("out").textContent += s + "\n"; };
+const errInfo = (e) => ({ name: e?.name, message: String(e?.message || e), stack: String(e?.stack || "").split("\n").slice(0, 25).join("\n") });
+const SYS = "あなたは、使う人のことを会話から学び、その人に合わせて手助けするパーソナルAIです。日本語で、簡潔に話してください。\n\n# この人について学んだこと\n（まだありません）";
+const GREET = "こんにちは。話しながら、あなたのことを少しずつ覚えていきます。";
+const SCHEMA = { type: "object", properties: { facts: { type: "array", items: { type: "object", properties: { line: { type: "string", enum: ["basic", "likes", "work", "goals", "style"] }, text: { type: "string" }, short: { type: "string" } }, required: ["line", "text", "short"] } } }, required: ["facts"] };
+const extra = (r) => { r.extra_body = { enable_thinking: false }; return r; };
+async function chat(engine, label, req) {
+  const t0 = performance.now();
+  try {
+    if (req.stream) {
+      let txt = "";
+      for await (const c of await engine.chat.completions.create(req)) txt += c.choices?.[0]?.delta?.content || "";
+      log(label, "OK", Math.round(performance.now() - t0) + "ms", JSON.stringify(txt.slice(0, 120)));
+    } else {
+      const r = await engine.chat.completions.create(req);
+      log(label, "OK", Math.round(performance.now() - t0) + "ms", JSON.stringify((r.choices?.[0]?.message?.content || "").slice(0, 160)));
+    }
+    return true;
+  } catch (e) { log(label, "ERROR", errInfo(e)); return false; }
+}
+(async () => {
+  log("model", MODEL, "worker", USE_WORKER);
+  const a = await navigator.gpu?.requestAdapter();
+  log("adapter features", [...(a?.features || [])].includes("shader-f16") ? "f16" : "no-f16");
+  let engine;
+  try {
+    const opts = { initProgressCallback: (r) => { if (/Finish|cache|%/.test(r.text) && Math.random() < 0.05) log("progress", r.text.slice(0, 80)); } };
+    engine = USE_WORKER
+      ? await webllm.CreateWebWorkerMLCEngine(new Worker(new URL("../worker.js", import.meta.url), { type: "module" }), MODEL, opts)
+      : await webllm.CreateMLCEngine(MODEL, opts);
+    log("loaded");
+  } catch (e) { log("LOAD ERROR", errInfo(e)); log("DONE"); return; }
+  const N = Number(q.get("tokens") || 12);
+  // 1. アプリの最初の送信と同じ形（system + あいさつ + ユーザー、stream、思考オフ）
+  await chat(engine, "1 first-send", extra({ messages: [{ role: "system", content: SYS }, { role: "assistant", content: GREET }, { role: "user", content: "R18の話題でもいいの？" }], stream: true, temperature: 0.7, max_tokens: N }));
+  // 2. 学習（JSON）
+  await chat(engine, "2 learn-json", extra({ messages: [{ role: "user", content: "ユーザーの発言から事実をJSONで返してください。ユーザーの発言: 猫が好きです" }], response_format: { type: "json_object", schema: SCHEMA }, temperature: 0, max_tokens: 40 }));
+  // 3. 2回目の送信（履歴あり）
+  await chat(engine, "3 second-send", extra({ messages: [{ role: "system", content: SYS }, { role: "assistant", content: GREET }, { role: "user", content: "R18の話題でもいいの？" }, { role: "assistant", content: "はい。" }, { role: "user", content: "猫が好きです" }], stream: true, temperature: 0.7, max_tokens: N }));
+  // 4. ユーザー発言が続く履歴（スマホに残っていた形）
+  await chat(engine, "4 repeated-user", extra({ messages: [{ role: "system", content: SYS }, { role: "assistant", content: GREET }, { role: "user", content: "R18っていいの？" }, { role: "user", content: "R18っていいの？" }, { role: "user", content: "R18の話題でもいいの？" }], stream: true, temperature: 0.7, max_tokens: N }));
+  // 5. いちばん簡単な形
+  await chat(engine, "5 plain", { messages: [{ role: "user", content: "こんにちは" }], max_tokens: N });
+  log("DONE");
+})();
+</script></body></html>

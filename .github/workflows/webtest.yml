@@ -1,0 +1,44 @@
+# アプリと同じ WebLLM を GitHub 上のブラウザで動かし、エラーの詳しい記録を残す。
+# test/webtest.json を変えて push すると動きます。記録は webtest-status ブランチに残します。
+name: webtest
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [test/webtest.json]
+permissions:
+  contents: write
+concurrency: webtest
+jobs:
+  webtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install browser
+        run: |
+          npm init -y >/dev/null
+          npm install --no-save playwright@1
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y -q mesa-vulkan-drivers || true
+      - name: Run test page
+        run: |
+          python3 -m http.server 8000 >/dev/null 2>&1 &
+          sleep 2
+          node test/webtest.mjs || echo "runner exit $?"
+      - name: Save results
+        if: always()
+        run: |
+          mkdir -p test-out
+          echo "${{ github.run_id }}" > test-out/run_id.txt
+          cp -r test-out /tmp/test-out
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan webtest-status
+          git rm -rq --cached . && git clean -fdq -e test-out
+          cp /tmp/test-out/* . && rm -rf test-out
+          git add -A && git commit -qm "webtest ${{ github.run_id }}"
+          git push -f origin webtest-status
