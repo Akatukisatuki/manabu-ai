@@ -61,6 +61,9 @@ const NATIVE_MODELS = [
   { base: "qwen35-9b-abliterated", name: "制限なし 9B（Qwen3.5 9B 改造版）", size: 5627045248,
     url: "https://huggingface.co/mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF/resolve/main/Huihui-Qwen3.5-9B-abliterated.Q4_K_M.gguf",
     note: "Qwen3.5 9B の改造版です（huihui-ai 作、mradermacher が GGUF 化）。4Bより賢く日本語も自然ですが、返事は遅めで、メモリを多く使います。", think: true, sys: true },
+  { base: "qwen3-swallow-8b-heretic", name: "日本語特化・制限なし 8B（Qwen3 Swallow 改造版）", size: 5027786144,
+    url: "https://huggingface.co/mradermacher/Qwen3-Swallow-8B-RL-v0.2-heretic-i1-GGUF/resolve/main/Qwen3-Swallow-8B-RL-v0.2-heretic.i1-Q4_K_M.gguf",
+    note: "東京科学大学（Swallow）が日本語を大量に追加学習した Qwen3 8B を、さらに「断る」性質を弱めた改造版です（sasa2000 作、mradermacher が GGUF 化）。日本語の自然さはいちばんです。返事は4Bより遅めです。", think: true, sys: true },
 ];
 if (NATIVE) { MODELS.length = 0; MODELS.push(...NATIVE_MODELS.map((m) => ({ ...m, fixedId: m.base }))); }
 const GREET = "こんにちは。話しながら、あなたのことを少しずつ覚えていきます。覚えたことは「路線図」タブに載り、いつでも直したり消したりできます。\nまずは、呼ばれたい名前や最近夢中になっていることを教えてください。";
