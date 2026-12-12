@@ -72,7 +72,7 @@ const newId = () => "f" + Date.now().toString(36) + Math.random().toString(36).s
 /* ---------- 状態 ---------- */
 let facts = ls.get("manabu.facts.v1", []);
 let msgs = ls.get("manabu.chat.v1", []);
-let engine = null, worker = null, loadedId = null, busy = false, f16 = true, gpuOk = null;
+let engine = null, worker = null, loadedId = null, busy = false, f16 = true, gpuOk = null, gpuInfo = "", gpuLog = [], lostCount = 0;
 // AIを片付けて、ワーカーごと終了してメモリを返す
 async function dropEngine() {
   if (engine) { try { await engine.unload(); } catch {} }
@@ -233,6 +233,8 @@ async function checkGPU() {
     const a = await navigator.gpu.requestAdapter();
     if (!a) throw 0;
     f16 = a.features.has("shader-f16");
+    const i = a.info || {};
+    gpuInfo = [i.vendor, i.architecture, i.device].filter(Boolean).join(" ") + (a.features.has("subgroups") ? " +subgroups" : "");
     gpuOk = true;
   } catch { gpuOk = false; }
   return gpuOk;
@@ -252,7 +254,9 @@ async function loadModel(base) {
       for (let p = 0; p <= 1; p += 0.25) { progress({ progress: p, text: "仮のAIを準備中" }); await new Promise((r) => setTimeout(r, 120)); }
       engine = mockEngine();
     } else {
-      worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+      gpuLog = [];
+      const nosub = ls.get("manabu.nosub", false);
+      worker = new Worker(new URL(`./worker.js${nosub ? "?nosub=1" : ""}`, import.meta.url), { type: "module" });
       engine = await webllm.CreateWebWorkerMLCEngine(
         worker,
         id,
@@ -281,6 +285,7 @@ async function loadModel(base) {
   }
 }
 function progress(r) {
+  if (String(r.text || "").startsWith("[GPU]")) { gpuLog.push(r.text.slice(6)); gpuLog = gpuLog.slice(-4); return; }
   const p = Math.max(0, Math.min(1, r.progress || 0));
   $("progBar").style.width = (p * 100).toFixed(1) + "%";
   const t = String(r.text || "");
@@ -367,7 +372,15 @@ ${factsText()}`;
     busy = false;
     // GPUの中身が失われた（メモリ不足などで片付けられた）ときは、読み込み直す
     if (/disposed|device.*lost|DeviceLost|instance reference/i.test(msg)) {
-      ai.content = "AIが止まっていたので、読み込み直しています。終わったら、もう一度送ってください。";
+      lostCount++;
+      const detail = `［${m.name} / GPU: ${gpuInfo || "不明"} / subgroups ${ls.get("manabu.nosub", false) ? "オフ" : "オン"} / ${gpuLog.join(" | ") || msg.slice(0, 80)}］`;
+      // 1回目に止まったら、次からは GPU の subgroups 機能を使わずに読み込み直す
+      if (!ls.get("manabu.nosub", false)) {
+        ls.set("manabu.nosub", true);
+        ai.content = "GPUが途中で止まりました。止まりにくい設定（subgroupsオフ）に切り替えて読み込み直しています。終わったら、もう一度送ってください。" + detail;
+      } else {
+        ai.content = "GPUが途中で止まりました。読み込み直しています。終わったら、もう一度送ってください。何度も止まる場合は、別のAIを試してください。" + detail;
+      }
       saveChat(); renderChat();
       loadModel(m.base);
       return;
