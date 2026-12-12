@@ -278,6 +278,12 @@ async function loadModel(base) {
 let progAt = 0, progStage = "";
 function progress(r) {
   if (String(r.text || "").startsWith("[GPU]")) { gpuLog.push(r.text.slice(6)); gpuLog = gpuLog.slice(-4); return; }
+  if (String(r.text || "").startsWith("[NET]")) {
+    // ファイルの途中でも、実際に届いた量を見せる
+    progAt = Date.now(); progStage = "ダウンロード";
+    $("progText").textContent = `ダウンロード中… ${Math.round(Number(r.text.slice(6)) / 1048576)}MB 受信`;
+    return;
+  }
   progAt = Date.now();
   const p = Math.max(0, Math.min(1, r.progress || 0));
   $("progBar").style.width = (p * 100).toFixed(1) + "%";
