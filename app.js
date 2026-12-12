@@ -26,7 +26,7 @@ const MODELS = [
 ];
 // 自分たちで変換した改造版（Hugging Face に置いたもの）。HF_USER が空なら選択肢に出さない。
 const HF_USER = "Akatukisatuki";
-const QWEN_ABL_READY = false; // Qwen3.5 4B 改造版の変換が終わったら true にする
+const QWEN_ABL_READY = true; // Qwen3.5 4B 改造版（変換済み）
 const LIB = "https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/v0_2_87/base/";
 const CUSTOM = !HF_USER ? [] : [
   {
