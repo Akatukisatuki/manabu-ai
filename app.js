@@ -15,12 +15,15 @@ const LINES = [
 ];
 const LK = Object.fromEntries(LINES.map((l) => [l.k, l]));
 // base: WebLLM のモデル名（q4f16_1 / q4f32_1 は端末に合わせて付ける）
+// big: いちばん大きい重み（単語の表）のバイト数。GPUが一度に扱える量（maxStorageBufferBindingSize）を
+//      超えると、読み込めても返事が文字化けするので、その端末では選択肢に出さない。
 const MODELS = [
-  { base: "Qwen3-1.7B", name: "標準（Qwen3 1.7B）", note: "Alibaba（中国）製。日本語が自然で、賢さと速さのバランスがよいAIです。中国の政治の話題では偏りがあります。", think: true, sys: true },
-  { base: "Qwen3-4B", name: "高性能（Qwen3 4B）", note: "いちばん賢いAIですが、そのぶん重くなります。", think: true, sys: true },
-  { base: "Hermes-3-Llama-3.2-3B", name: "断られにくさ重視（Hermes 3）", note: "Nous Research（米国）製。指示に素直で断ることが少ないAIですが、日本語はぎこちなくなります。", think: false, sys: true },
-  { base: "gemma-2-2b-jpn-it", name: "日本語重視・軽め（Gemma 2 JPN）", note: "Google製の日本語向けAIです。言葉は自然ですが、事実の抽出はやや苦手です。", think: false, sys: false },
-  { base: "Qwen3-0.6B", name: "軽量（Qwen3 0.6B）", note: "いちばん軽くて速いAIです。そのぶん単純な受け答えになります。", think: true, sys: true },
+  { base: "Qwen3-1.7B", big: 155582464, name: "標準（Qwen3 1.7B）", note: "Alibaba（中国）製。日本語が自然で、賢さと速さのバランスがよいAIです。中国の政治の話題では偏りがあります。", think: true, sys: true },
+  { base: "Qwen3-4B", big: 194478080, name: "高性能（Qwen3 4B）", note: "いちばん賢いAIですが、そのぶん重くなります。", think: true, sys: true },
+  { base: "Hermes-3-Llama-3.2-3B", big: 197001216, name: "断られにくさ重視（Hermes 3）", note: "Nous Research（米国）製。指示に素直で断ることが少ないAIですが、日本語はぎこちなくなります。", think: false, sys: true },
+  { base: "gemma-2-2b-jpn-it", big: 294912000, name: "日本語重視・軽め（Gemma 2 JPN）", note: "Google製の日本語向けAIです。言葉は自然ですが、事実の抽出はやや苦手です。", think: false, sys: false },
+  { base: "Qwen2.5-1.5B-Instruct", big: 116686848, name: "標準・スマホ向け（Qwen2.5 1.5B）", note: "Alibaba（中国）製。単語の表が小さく、多くのスマホのGPUで正しく動きます。日本語もそこそこ自然です。", think: false, sys: true },
+  { base: "Qwen3-0.6B", big: 77791232, name: "軽量（Qwen3 0.6B）", note: "いちばん軽くて速いAIです。そのぶん単純な受け答えになります。", think: true, sys: true },
 ];
 // 自分たちで変換した改造版（Hugging Face に置いたもの）。HF_USER が空なら選択肢に出さない。
 const HF_USER = "Akatukisatuki";
@@ -37,7 +40,7 @@ const abl = (q, mb) => ({
 });
 const CUSTOM = !(HF_USER && QWEN3_ABL_READY) ? [] : [abl("q4f16_1", 3431.59), abl("q4f32_1", 4327.71)];
 const APP_CONFIG = { ...webllm.prebuiltAppConfig, model_list: [...webllm.prebuiltAppConfig.model_list, ...CUSTOM] };
-if (CUSTOM.length) MODELS.splice(1, 0, { base: "Qwen3-4B-abliterated", name: "制限なし（Qwen3 4B 改造版）", note: "「高性能（Qwen3 4B）」から「断る」性質を取り除いた改造版です（mlabonne が公開したものを、このアプリ用に変換）。ほとんどの話題に応じますが、少し賢さが落ちることがあります。", think: true, sys: true });
+if (CUSTOM.length) MODELS.splice(1, 0, { base: "Qwen3-4B-abliterated", big: 194478080, name: "制限なし（Qwen3 4B 改造版）", note: "「高性能（Qwen3 4B）」から「断る」性質を取り除いた改造版です（mlabonne が公開したものを、このアプリ用に変換）。ほとんどの話題に応じますが、少し賢さが落ちることがあります。", think: true, sys: true });
 const GREET = "こんにちは。話しながら、あなたのことを少しずつ覚えていきます。覚えたことは「路線図」タブに載り、いつでも直したり消したりできます。\nまずは、呼ばれたい名前や最近夢中になっていることを教えてください。";
 const CHIPS = ["自己紹介をさせて", "私に質問して", "私について何を知ってる？", "もっと短く答えて"];
 
@@ -54,6 +57,7 @@ const newId = () => "f" + Date.now().toString(36) + Math.random().toString(36).s
 /* ---------- 状態 ---------- */
 let facts = ls.get("manabu.facts.v1", []);
 let msgs = ls.get("manabu.chat.v1", []);
+let maxBind = Infinity; // GPUが一度に扱えるメモリの上限（バイト）
 let engine = null, worker = null, loadedId = null, busy = false, f16 = true, gpuOk = null, gpuInfo = "", gpuLog = [], lostCount = 0;
 // AIを片付けて、ワーカーごと終了してメモリを返す
 async function dropEngine() {
@@ -196,27 +200,34 @@ function renderChat() {
 function setState(t, ok) { $("engineState").textContent = t; $("engineState").classList.toggle("ok", !!ok); }
 
 /* ---------- AI本体 ---------- */
+const usableModels = () => { const l = MODELS.filter((m) => !(m.f16Only && !f16) && !(m.big > maxBind)); return l.length ? l : MODELS.slice(-1); };
 function fillModelSelects() {
-  const opts = MODELS.filter((m) => !(m.f16Only && !f16)).map((m) => {
+  const opts = usableModels().map((m) => {
     const mb = vramOf(modelId(m));
     return `<option value="${m.base}">${esc(m.name)}${mb ? `（目安 ${(mb / 1024).toFixed(1)}GB）` : ""}</option>`;
   }).join("");
   $("modelSel").innerHTML = opts;
   $("modelSel2").innerHTML = opts;
-  const cur = ls.get("manabu.model", MODELS[0].base);
+  const list = usableModels();
+  let cur = ls.get("manabu.model", list[0].base);
+  if (!list.some((m) => m.base === cur)) cur = list[0].base;
   $("modelSel").value = cur; $("modelSel2").value = cur;
+  const hidden = MODELS.length - list.length;
+  $("gpuLimitNote").hidden = !hidden;
+  $("gpuLimitNote").textContent = hidden ? `この端末のGPUは一度に扱えるメモリが${Math.round(maxBind / 1048576)}MBまでのため、正しく動かないAI ${hidden}個を選択肢から外しています（${MODELS.filter((m) => !list.includes(m)).map((m) => m.name.replace(/（.*/, "")).join("・")}）。` : "";
   modelHint();
 }
 function modelHint() { $("modelHint").textContent = modelOf($("modelSel").value).note; }
 $("modelSel").addEventListener("change", modelHint);
 
 async function checkGPU() {
-  if (MOCK) { gpuOk = true; return true; }
+  if (MOCK) { gpuOk = true; maxBind = Number(new URLSearchParams(location.search).get("maxbind")) || Infinity; return true; }
   try {
     if (!navigator.gpu) throw 0;
     const a = await navigator.gpu.requestAdapter();
     if (!a) throw 0;
     f16 = a.features.has("shader-f16");
+    maxBind = a.limits.maxStorageBufferBindingSize || Infinity;
     const i = a.info || {};
     gpuInfo = [i.vendor, i.architecture, i.device].filter(Boolean).join(" ") + (a.features.has("subgroups") ? " +subgroups" : "");
     gpuOk = true;
@@ -530,7 +541,7 @@ route();
   }
   // 以前ダウンロードしたAIがあれば自動で読み込む
   const ready = ls.get("manabu.ready", "");
-  if (ready) {
+  if (ready && usableModels().some((m) => m.base === ready)) {
     let cached = MOCK;
     try { if (!MOCK) cached = await webllm.hasModelInCache(modelId(modelOf(ready)), APP_CONFIG); } catch {}
     if (cached) loadModel(ready);
