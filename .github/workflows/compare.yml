@@ -16,6 +16,8 @@ jobs:
       - name: Compare
         run: |
           for r in $(python -c 'import json;print(" ".join(json.load(open("convert/compare.json")).get("check_repos",[])))'); do echo "=== check $r"; python convert/check_repo.py "$r"; done 2>&1 | tee /tmp/compare.log
+          python -c 'import json;[print(q) for q in json.load(open("convert/compare.json")).get("find_gguf",[])]' > /tmp/q.txt
+          if [ -s /tmp/q.txt ]; then mapfile -t Q < /tmp/q.txt; python convert/find_gguf.py "${Q[@]}" 2>&1 | tee -a /tmp/compare.log; fi
           if [ "$(python -c 'import json;print(json.load(open("convert/compare.json")).get("skip_compare",False))')" != "True" ]; then python convert/compare.py 2>&1 | tee -a /tmp/compare.log; fi
       - name: Save results
         if: always()

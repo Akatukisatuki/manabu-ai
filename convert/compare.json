@@ -1,12 +1,10 @@
 {
-  "run": 3,
-  "ours": "Akatukisatuki/Qwen2.5-1.5B-abliterated-q4f16_1-MLC",
-  "official": "mlc-ai/Qwen2.5-1.5B-Instruct-q4f16_1-MLC",
-  "layers": [
-    "layers.0.",
-    "layers.14."
-  ],
-  "check_repos": [
-    "Akatukisatuki/Qwen2.5-1.5B-abliterated-q4f16_1-MLC"
+  "run": 4,
+  "skip_compare": true,
+  "find_gguf": [
+    "Qwen3-4B-abliterated GGUF",
+    "Qwen3-8B-abliterated GGUF",
+    "Qwen3-4B abliterated gguf",
+    "Qwen3-8B abliterated gguf"
   ]
 }
