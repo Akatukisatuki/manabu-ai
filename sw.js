@@ -1,6 +1,6 @@
 // オフラインでもアプリの画面を開けるようにするためのファイルです。
 // このサイト自身のファイルだけを保存し、ほかのサイトへの通信には関わりません。
-const CACHE = "manabu-ai-v7";
+const CACHE = "manabu-ai-v8";
 const ASSETS = ["./", "./index.html", "./style.css", "./app.js", "./worker.js", "./vendor/web-llm.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => {

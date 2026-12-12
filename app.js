@@ -16,46 +16,26 @@ const LINES = [
 const LK = Object.fromEntries(LINES.map((l) => [l.k, l]));
 // base: WebLLM のモデル名（q4f16_1 / q4f32_1 は端末に合わせて付ける）
 const MODELS = [
-  { base: "Qwen3.5-2B", name: "標準（Qwen3.5 2B）", note: "Alibaba（中国）製。日本語が自然で、賢さと速さのバランスがよいAIです。中国の政治の話題では偏りがあります。", think: true, sys: true },
-  { base: "gemma-4-E2B-it", name: "ふだん使い（Gemma 4）", note: "Google（米国）製の最新世代。多言語に強く、日本語も得意です。端末によってはメモリが足りず読み込めません。成人向けの話題には慎重です。", think: false, sys: false },
-  { base: "Ministral-3-3B-Instruct-2512-BF16", name: "制限ゆるめ（Ministral 3）", note: "Mistral AI（フランス）製。日本語はそこそこで、断ることが比較的少ないAIです。", think: false, sys: true },
+  { base: "Qwen3-1.7B", name: "標準（Qwen3 1.7B）", note: "Alibaba（中国）製。日本語が自然で、賢さと速さのバランスがよいAIです。中国の政治の話題では偏りがあります。", think: true, sys: true },
+  { base: "Qwen3-4B", name: "高性能（Qwen3 4B）", note: "いちばん賢いAIですが、そのぶん重くなります。", think: true, sys: true },
   { base: "Hermes-3-Llama-3.2-3B", name: "断られにくさ重視（Hermes 3）", note: "Nous Research（米国）製。指示に素直で断ることが少ないAIですが、日本語はぎこちなくなります。", think: false, sys: true },
   { base: "gemma-2-2b-jpn-it", name: "日本語重視・軽め（Gemma 2 JPN）", note: "Google製の日本語向けAIです。言葉は自然ですが、事実の抽出はやや苦手です。", think: false, sys: false },
-  { base: "Qwen3.5-0.8B", name: "軽量（Qwen3.5 0.8B）", note: "いちばん軽くて速いAIです。そのぶん単純な受け答えになります。", think: true, sys: true },
-  { base: "Qwen3.5-4B", name: "高性能（Qwen3.5 4B）", note: "いちばん賢いAIですが重く、端末によっては動きません。", think: true, sys: true },
+  { base: "Qwen3-0.6B", name: "軽量（Qwen3 0.6B）", note: "いちばん軽くて速いAIです。そのぶん単純な受け答えになります。", think: true, sys: true },
 ];
 // 自分たちで変換した改造版（Hugging Face に置いたもの）。HF_USER が空なら選択肢に出さない。
 const HF_USER = "Akatukisatuki";
-const QWEN_ABL_READY = true; // Qwen3.5 4B 改造版（変換済み）
-const LIB = "https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/v0_2_87/base/";
-const CUSTOM = !HF_USER ? [] : [
-  {
-    model: `https://huggingface.co/${HF_USER}/gemma-4-E2B-it-abliterated-q4f16_1-MLC`,
-    model_id: "gemma-4-E2B-it-abliterated-q4f16_1-MLC",
-    model_lib: LIB + "gemma-4-E2B-it-q4f16_1_cs512-webgpu.wasm",
-    model_manifest: "mlc-model-manifest.json",
-    buffer_size_required_bytes: 201326592,
-    vram_required_MB: 3387.37,
-    low_resource_required: false,
-    required_features: ["shader-f16"],
-    overrides: { context_window_size: 4096 },
-  },
-  ...(QWEN_ABL_READY ? [{
-    model: `https://huggingface.co/${HF_USER}/Qwen3.5-4B-abliterated-q4f16_1-MLC`,
-    model_id: "Qwen3.5-4B-abliterated-q4f16_1-MLC",
-    model_lib: LIB + "Qwen3.5-4B-q4f16_1_cs1k-webgpu.wasm",
-    vram_required_MB: 3867.82,
-    low_resource_required: false,
-    overrides: { context_window_size: 4096, max_history_size: 1, conv_config: { stop_token_ids: [248046, 248044] } },
-  }] : []),
-];
+const QWEN3_ABL_READY = false; // Qwen3 4B 改造版の変換が終わったら true にする
+const LIB = "https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/v0_2_48/";
+const CUSTOM = !(HF_USER && QWEN3_ABL_READY) ? [] : [{
+  model: `https://huggingface.co/${HF_USER}/Qwen3-4B-abliterated-q4f16_1-MLC`,
+  model_id: "Qwen3-4B-abliterated-q4f16_1-MLC",
+  model_lib: LIB + "Qwen3-4B-q4f16_1-ctx4k_cs1k-webgpu.wasm",
+  vram_required_MB: 3431.59,
+  low_resource_required: false,
+  overrides: { context_window_size: 4096 },
+}];
 const APP_CONFIG = { ...webllm.prebuiltAppConfig, model_list: [...webllm.prebuiltAppConfig.model_list, ...CUSTOM] };
-if (HF_USER) {
-  const extra = [];
-  if (QWEN_ABL_READY) extra.push({ base: "Qwen3.5-4B-abliterated", fixedId: "Qwen3.5-4B-abliterated-q4f16_1-MLC", f16Only: true, name: "制限なし（Qwen3.5 4B 改造版）", note: "「高性能（Qwen3.5 4B）」から「断る」性質を取り除いた改造版です（huihui-ai などが公開したものを、このアプリ用に変換）。ほとんどの話題に応じますが、少し賢さが落ちることがあります。", think: true, sys: true });
-  extra.push({ base: "gemma-4-E2B-it-abliterated", fixedId: "gemma-4-E2B-it-abliterated-q4f16_1-MLC", f16Only: true, name: "制限なし（Gemma 4 改造版）", note: "Google製Gemma 4 E2Bから「断る」性質を取り除いた改造版です（huihui-ai が公開したものを、このアプリ用に変換）。Gemma 4 は必要なメモリが大きく、Galaxy S24 Ultra でも読み込めないことがあります。", think: false, sys: false });
-  MODELS.splice(1, 0, ...extra);
-}
+if (CUSTOM.length) MODELS.splice(1, 0, { base: "Qwen3-4B-abliterated", fixedId: "Qwen3-4B-abliterated-q4f16_1-MLC", f16Only: true, name: "制限なし（Qwen3 4B 改造版）", note: "「高性能（Qwen3 4B）」から「断る」性質を取り除いた改造版です（huihui-ai などが公開したものを、このアプリ用に変換）。ほとんどの話題に応じますが、少し賢さが落ちることがあります。", think: true, sys: true });
 const GREET = "こんにちは。話しながら、あなたのことを少しずつ覚えていきます。覚えたことは「路線図」タブに載り、いつでも直したり消したりできます。\nまずは、呼ばれたい名前や最近夢中になっていることを教えてください。";
 const CHIPS = ["自己紹介をさせて", "私に質問して", "私について何を知ってる？", "もっと短く答えて"];
 
@@ -373,14 +353,8 @@ ${factsText()}`;
     // GPUの中身が失われた（メモリ不足などで片付けられた）ときは、読み込み直す
     if (/disposed|device.*lost|DeviceLost|instance reference/i.test(msg)) {
       lostCount++;
-      const detail = `［${m.name} / GPU: ${gpuInfo || "不明"} / subgroups ${ls.get("manabu.nosub", false) ? "オフ" : "オン"} / ${gpuLog.join(" | ") || msg.slice(0, 80)}］`;
-      // 1回目に止まったら、次からは GPU の subgroups 機能を使わずに読み込み直す
-      if (!ls.get("manabu.nosub", false)) {
-        ls.set("manabu.nosub", true); $("nosub").checked = true;
-        ai.content = "GPUが途中で止まりました。止まりにくい設定（subgroupsオフ）に切り替えて読み込み直しています。終わったら、もう一度送ってください。" + detail;
-      } else {
-        ai.content = "GPUが途中で止まりました。読み込み直しています。終わったら、もう一度送ってください。何度も止まる場合は、別のAIを試してください。" + detail;
-      }
+      const detail = `［${m.name} / GPU: ${gpuInfo || "不明"} / ${gpuLog.join(" | ") || msg.slice(0, 80)}］`;
+      ai.content = "GPUが途中で止まりました。読み込み直しています。終わったら、もう一度送ってください。何度も止まる場合は、別のAIを試してください。" + detail;
       saveChat(); renderChat();
       loadModel(m.base);
       return;
@@ -430,7 +404,7 @@ ${factsText(30)}
 ${prevAI ? `直前のAIの発言: ${prevAI.slice(0, 200)}\n` : ""}ユーザーの発言: ${userText.slice(0, 800)}`;
   const res = await engine.chat.completions.create(reqExtra(m, {
     messages: [{ role: "user", content: prompt }],
-    response_format: { type: "json_object", schema: SCHEMA },
+    response_format: { type: "json_object", schema: JSON.stringify(SCHEMA) },
     temperature: 0, max_tokens: 400,
   }));
   let out;
@@ -539,5 +513,18 @@ route();
     try { if (!MOCK) cached = await webllm.hasModelInCache(modelId(modelOf(ready)), APP_CONFIG); } catch {}
     if (cached) loadModel(ready);
   }
+})();
+// 以前の版で使っていた AI（Qwen3.5 / Gemma 4 / Ministral 3）のダウンロード済みデータを一度だけ片付ける
+(async () => {
+  if (MOCK || ls.get("manabu.cleaned.v1", false) || !("caches" in self)) return;
+  try {
+    let n = 0;
+    for (const key of await caches.keys()) {
+      const c = await caches.open(key);
+      for (const req of await c.keys()) if (/Qwen3\.5|gemma-4-E|Ministral-3/i.test(req.url)) { await c.delete(req); n++; }
+    }
+    ls.set("manabu.cleaned.v1", true);
+    if (n) console.log("removed old model files:", n);
+  } catch {}
 })();
 if ("serviceWorker" in navigator && !MOCK) navigator.serviceWorker.register("sw.js").catch(() => {});
