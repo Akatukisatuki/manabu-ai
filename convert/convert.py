@@ -91,12 +91,28 @@ missing = sorted(set(orec) - set(mrec))
 extra = sorted(set(mrec) - set(orec))
 diff = sorted(k for k in set(orec) & set(mrec) if orec[k] != mrec[k])
 result["compare"] = {"official": len(orec), "ours": len(mrec), "missing": missing[:20], "extra": extra[:20], "different": diff[:20]}
-if not orec or not mrec or missing or extra or diff or on != mn:
+if not orec or not mrec or missing or extra or diff:
     done(error="変換した重みの形が公式版と一致しません")
+
+# 記録ファイルの項目の並び（古い WebLLM が読む項目）も公式版と同じか確かめる
+def keyset(d, name):
+    data = json.loads((d / name).read_text())
+    shard = data["records"][0]
+    return sorted(data), sorted(shard), sorted(shard["records"][0])
+result["keys"] = {"official": keyset(official, on), "ours": keyset(out, mn)}
+if keyset(official, on) != keyset(out, mn):
+    done(error="変換した重みの記録ファイルの形式が公式版と違います")
+
+# 公式版が持っている名前（ndarray-cache.json など）で、こちらの記録も置く
+CACHE_NAMES = ("tensor-cache.json", "ndarray-cache.json")
+for name in CACHE_NAMES:
+    if (official / name).exists() and not (out / name).exists():
+        shutil.copy2(out / mn, out / name)
+result["cache_written"] = sorted(n for n in CACHE_NAMES if (out / n).exists())
 
 # 5. 公式版の設定とトークナイザーを使う（重みだけ差し替える）
 for p in official.iterdir():
-    if p.is_file() and p.name != on:
+    if p.is_file() and p.name not in CACHE_NAMES:
         shutil.copy2(p, out / p.name)
 (out / "README.md").write_text(f"""---
 base_model: {source}
