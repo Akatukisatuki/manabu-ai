@@ -1,4 +1,4 @@
-"""改造版 Gemma 4 E2B を WebLLM 用（MLC形式）に変換して、Hugging Face に置くスクリプト。
+"""改造版のAI（Gemma 4 / Qwen3.5 など）を WebLLM 用（MLC形式）に変換して、Hugging Face に置くスクリプト。
 
 GitHub Actions の中で動きます。HF_TOKEN（Hugging Face の書き込み用トークン）を使います。
 変換後の重みが公式の MLC 版と同じ形かを確かめ、同じときだけアップロードします。
@@ -34,6 +34,17 @@ for c in req["candidates"]:
         break
     except Exception as e:
         print("not found:", c, type(e).__name__)
+if not source and req.get("search"):
+    # 候補が無ければ、ダウンロード数の多い順に探す（GGUF などの別形式は除く）
+    found = [m.id for m in api.list_models(search=req["search"], sort="downloads", limit=30)]
+    result["search_results"] = found[:15]
+    print("search results:", found)
+    for mid in found:
+        low = mid.lower()
+        if any(k in low for k in ("gguf", "mlc", "awq", "gptq", "mlx", "onnx", "exl", "-fp8", "bnb")):
+            continue
+        source = mid
+        break
 if not source:
     done(error="変換元の改造版モデルが見つかりませんでした")
 result["source"] = source
@@ -81,13 +92,13 @@ for p in official.iterdir():
         shutil.copy2(p, out / p.name)
 (out / "README.md").write_text(f"""---
 base_model: {source}
-tags: [mlc-llm, web-llm, gemma4, abliterated]
+tags: [mlc-llm, web-llm, abliterated]
 ---
 # {req['target_name']}
 
 {source} を MLC/WebLLM 用に {req['quantization']} で変換したものです。
 設定・トークナイザーは {req['official_mlc']} と同じものを使い、重みだけを差し替えています。
-元モデルのライセンス（Gemma の利用規約）に従ってください。
+元モデルのライセンスに従ってください。
 """)
 
 # 6. アップロード（WebLLM から読めるよう公開リポジトリ）

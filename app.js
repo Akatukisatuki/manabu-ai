@@ -17,28 +17,45 @@ const LK = Object.fromEntries(LINES.map((l) => [l.k, l]));
 // base: WebLLM のモデル名（q4f16_1 / q4f32_1 は端末に合わせて付ける）
 const MODELS = [
   { base: "Qwen3.5-2B", name: "標準（Qwen3.5 2B）", note: "Alibaba（中国）製。日本語が自然で、賢さと速さのバランスがよいAIです。中国の政治の話題では偏りがあります。", think: true, sys: true },
-  { base: "gemma-4-E2B-it", name: "ふだん使い（Gemma 4）", note: "Google（米国）製の最新世代。多言語に強く、日本語も得意です。成人向けの話題には慎重です。", think: false, sys: false },
+  { base: "gemma-4-E2B-it", name: "ふだん使い（Gemma 4）", note: "Google（米国）製の最新世代。多言語に強く、日本語も得意です。端末によってはメモリが足りず読み込めません。成人向けの話題には慎重です。", think: false, sys: false },
   { base: "Ministral-3-3B-Instruct-2512-BF16", name: "制限ゆるめ（Ministral 3）", note: "Mistral AI（フランス）製。日本語はそこそこで、断ることが比較的少ないAIです。", think: false, sys: true },
   { base: "Hermes-3-Llama-3.2-3B", name: "断られにくさ重視（Hermes 3）", note: "Nous Research（米国）製。指示に素直で断ることが少ないAIですが、日本語はぎこちなくなります。", think: false, sys: true },
   { base: "gemma-2-2b-jpn-it", name: "日本語重視・軽め（Gemma 2 JPN）", note: "Google製の日本語向けAIです。言葉は自然ですが、事実の抽出はやや苦手です。", think: false, sys: false },
   { base: "Qwen3.5-0.8B", name: "軽量（Qwen3.5 0.8B）", note: "いちばん軽くて速いAIです。そのぶん単純な受け答えになります。", think: true, sys: true },
   { base: "Qwen3.5-4B", name: "高性能（Qwen3.5 4B）", note: "いちばん賢いAIですが重く、端末によっては動きません。", think: true, sys: true },
 ];
-// 自分たちで変換した改造版 Gemma 4 E2B（Hugging Face に置いたもの）。HF_USER が空なら選択肢に出さない。
+// 自分たちで変換した改造版（Hugging Face に置いたもの）。HF_USER が空なら選択肢に出さない。
 const HF_USER = "Akatukisatuki";
-const CUSTOM = HF_USER ? [{
-  model: `https://huggingface.co/${HF_USER}/gemma-4-E2B-it-abliterated-q4f16_1-MLC`,
-  model_id: "gemma-4-E2B-it-abliterated-q4f16_1-MLC",
-  model_lib: "https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/v0_2_87/base/gemma-4-E2B-it-q4f16_1_cs512-webgpu.wasm",
-  model_manifest: "mlc-model-manifest.json",
-  buffer_size_required_bytes: 201326592,
-  vram_required_MB: 3387.37,
-  low_resource_required: false,
-  required_features: ["shader-f16"],
-  overrides: { context_window_size: 4096 },
-}] : [];
+const QWEN_ABL_READY = false; // Qwen3.5 4B 改造版の変換が終わったら true にする
+const LIB = "https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/v0_2_87/base/";
+const CUSTOM = !HF_USER ? [] : [
+  {
+    model: `https://huggingface.co/${HF_USER}/gemma-4-E2B-it-abliterated-q4f16_1-MLC`,
+    model_id: "gemma-4-E2B-it-abliterated-q4f16_1-MLC",
+    model_lib: LIB + "gemma-4-E2B-it-q4f16_1_cs512-webgpu.wasm",
+    model_manifest: "mlc-model-manifest.json",
+    buffer_size_required_bytes: 201326592,
+    vram_required_MB: 3387.37,
+    low_resource_required: false,
+    required_features: ["shader-f16"],
+    overrides: { context_window_size: 4096 },
+  },
+  ...(QWEN_ABL_READY ? [{
+    model: `https://huggingface.co/${HF_USER}/Qwen3.5-4B-abliterated-q4f16_1-MLC`,
+    model_id: "Qwen3.5-4B-abliterated-q4f16_1-MLC",
+    model_lib: LIB + "Qwen3.5-4B-q4f16_1_cs1k-webgpu.wasm",
+    vram_required_MB: 3867.82,
+    low_resource_required: false,
+    overrides: { context_window_size: 4096, max_history_size: 1, conv_config: { stop_token_ids: [248046, 248044] } },
+  }] : []),
+];
 const APP_CONFIG = { ...webllm.prebuiltAppConfig, model_list: [...webllm.prebuiltAppConfig.model_list, ...CUSTOM] };
-if (HF_USER) MODELS.splice(1, 0, { base: "gemma-4-E2B-it-abliterated", fixedId: "gemma-4-E2B-it-abliterated-q4f16_1-MLC", f16Only: true, name: "制限なし（Gemma 4 改造版）", note: "Google製Gemma 4 E2Bから「断る」性質を取り除いた改造版です（huihui-ai が公開した改造版を、このアプリ用に変換）。ほとんどの話題に応じますが、少し賢さが落ちることがあります。", think: false, sys: false });
+if (HF_USER) {
+  const extra = [];
+  if (QWEN_ABL_READY) extra.push({ base: "Qwen3.5-4B-abliterated", fixedId: "Qwen3.5-4B-abliterated-q4f16_1-MLC", f16Only: true, name: "制限なし（Qwen3.5 4B 改造版）", note: "「高性能（Qwen3.5 4B）」から「断る」性質を取り除いた改造版です（huihui-ai などが公開したものを、このアプリ用に変換）。ほとんどの話題に応じますが、少し賢さが落ちることがあります。", think: true, sys: true });
+  extra.push({ base: "gemma-4-E2B-it-abliterated", fixedId: "gemma-4-E2B-it-abliterated-q4f16_1-MLC", f16Only: true, name: "制限なし（Gemma 4 改造版）", note: "Google製Gemma 4 E2Bから「断る」性質を取り除いた改造版です（huihui-ai が公開したものを、このアプリ用に変換）。Gemma 4 は必要なメモリが大きく、Galaxy S24 Ultra でも読み込めないことがあります。", think: false, sys: false });
+  MODELS.splice(1, 0, ...extra);
+}
 const GREET = "こんにちは。話しながら、あなたのことを少しずつ覚えていきます。覚えたことは「路線図」タブに載り、いつでも直したり消したりできます。\nまずは、呼ばれたい名前や最近夢中になっていることを教えてください。";
 const CHIPS = ["自己紹介をさせて", "私に質問して", "私について何を知ってる？", "もっと短く答えて"];
 
@@ -55,7 +72,13 @@ const newId = () => "f" + Date.now().toString(36) + Math.random().toString(36).s
 /* ---------- 状態 ---------- */
 let facts = ls.get("manabu.facts.v1", []);
 let msgs = ls.get("manabu.chat.v1", []);
-let engine = null, loadedId = null, busy = false, f16 = true, gpuOk = null;
+let engine = null, worker = null, loadedId = null, busy = false, f16 = true, gpuOk = null;
+// AIを片付けて、ワーカーごと終了してメモリを返す
+async function dropEngine() {
+  if (engine) { try { await engine.unload(); } catch {} }
+  engine = null; loadedId = null;
+  if (worker) { try { worker.terminate(); } catch {} worker = null; }
+}
 const fresh = new Set();
 $("pause").checked = !!ls.get("manabu.paused", false);
 
@@ -224,13 +247,14 @@ async function loadModel(base) {
   setState("AIを準備中…");
   try { await navigator.storage?.persist?.(); } catch {}
   try {
-    if (engine) { try { await engine.unload(); } catch {} engine = null; renderChat(); }
+    await dropEngine(); renderChat();
     if (MOCK) {
       for (let p = 0; p <= 1; p += 0.25) { progress({ progress: p, text: "仮のAIを準備中" }); await new Promise((r) => setTimeout(r, 120)); }
       engine = mockEngine();
     } else {
+      worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
       engine = await webllm.CreateWebWorkerMLCEngine(
-        new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
+        worker,
         id,
         { initProgressCallback: progress, appConfig: APP_CONFIG },
       );
@@ -241,11 +265,11 @@ async function loadModel(base) {
     setState(`${m.name}で動作中`, true);
     $("modelNow").textContent = `いまは「${m.name}」（${id}）を使っています。`;
   } catch (e) {
-    engine = null;
+    await dropEngine();
     const msg = String(e?.message || e);
     setState("AIを準備できませんでした");
-    $("progText").textContent = /memory|OOM|allocat|buffer/i.test(msg)
-      ? "メモリが足りず読み込めませんでした。ほかのアプリを閉じるか、軽いAIを選んでください。"
+    $("progText").textContent = /memory|OOM|allocat|buffer|device.*lost/i.test(msg)
+      ? `このAIはこの端末では読み込めませんでした（メモリかGPUの上限）。別のAIを選んでください。（${msg.slice(0, 120)}）`
       : /fetch|network|Failed to load|NetworkError/i.test(msg)
         ? "ダウンロードに失敗しました。通信状態を確認して、もう一度お試しください。"
         : "読み込みに失敗しました：" + msg.slice(0, 160);
@@ -267,7 +291,7 @@ $("loadBtn").addEventListener("click", () => loadModel($("modelSel").value));
 $("switchModel").addEventListener("click", () => { $("modelSel").value = $("modelSel2").value; location.hash = "#chat"; loadModel($("modelSel2").value); });
 $("delModel").addEventListener("click", async () => {
   const m = modelOf($("modelSel2").value), id = modelId(m);
-  if (loadedId === id && engine) { try { await engine.unload(); } catch {} engine = null; loadedId = null; setState("AI未準備"); renderChat(); }
+  if (loadedId === id && engine) { await dropEngine(); setState("AI未準備"); renderChat(); }
   try { await webllm.deleteModelAllInfoInCache(id, APP_CONFIG); $("modelNow").textContent = `「${m.name}」のダウンロード済みデータを削除しました。`; } catch { $("modelNow").textContent = "削除できませんでした。"; }
   if (ls.get("manabu.ready", "") === m.base) ls.set("manabu.ready", "");
   storageInfo();
@@ -338,9 +362,18 @@ ${factsText()}`;
     }
     ai.content = stripThink(raw).trim() || "（うまく返事ができませんでした）";
   } catch (e) {
+    const msg = String(e?.message || e);
     ai.role = "note";
-    ai.content = "返事を作れませんでした。もう一度送ってみてください。（" + String(e?.message || e).slice(0, 80) + "）";
-    busy = false; saveChat(); renderChat(); return;
+    busy = false;
+    // GPUの中身が失われた（メモリ不足などで片付けられた）ときは、読み込み直す
+    if (/disposed|device.*lost|DeviceLost|instance reference/i.test(msg)) {
+      ai.content = "AIが止まっていたので、読み込み直しています。終わったら、もう一度送ってください。";
+      saveChat(); renderChat();
+      loadModel(m.base);
+      return;
+    }
+    ai.content = "返事を作れませんでした。もう一度送ってみてください。（" + msg.slice(0, 80) + "）";
+    saveChat(); renderChat(); return;
   }
   saveChat();
   if ($("pause").checked) { busy = false; renderChat(); return; }
@@ -461,6 +494,7 @@ function mockEngine() {
         const f = /猫/.test(u) ? [{ line: "likes", text: "猫が好き", short: "猫好き" }] : /エンジニア|仕事/.test(u) ? [{ line: "work", text: "エンジニアとして働いている", short: "エンジニア" }] : [];
         return { choices: [{ message: { content: JSON.stringify({ facts: f }) } }] };
       }
+      if (/壊れて/.test(req.messages.at(-1)?.content || "")) throw new Error("The current Object has already been disposed");
       const txt = "（仮のAIの返事です）なるほど、覚えておきますね。ほかにも好きなことはありますか？";
       return (async function* () { for (const ch of txt) { await new Promise((r) => setTimeout(r, 5)); yield { choices: [{ delta: { content: ch } }] }; } })();
     } } },
