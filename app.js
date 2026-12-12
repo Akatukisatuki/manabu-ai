@@ -341,6 +341,7 @@ async function nativeLoad(m) {
   progress({ progress: 1, text: "Finish" });
   return nativeEngine();
 }
+const ZH_ONLY = [..."们这么说话吗呢吧没还过对给让为个聊们题问请谢东车见两样"].filter((c, i, a) => a.indexOf(c) === i);
 // 通信はアプリ側（ManabuNative.chatStart）に任せ、届いた分を __nchat で受け取る
 const nchats = new Map();
 window.__nchat = (id, kind, data) => nchats.get(id)?.(kind, data);
@@ -350,7 +351,11 @@ function nativeEngine() {
     async unload() { if (cur) ManabuNative.chatAbort(cur); },
     interruptGenerate() { if (cur) ManabuNative.chatAbort(cur); },
     chat: { completions: { async create(req) {
-      const body = { messages: req.messages, temperature: req.temperature ?? 0.7, max_tokens: req.max_tokens, stream: !!req.stream };
+      const body = { messages: req.messages, temperature: req.temperature ?? 0.7, max_tokens: req.max_tokens, stream: !!req.stream,
+        // Qwen の推奨値。候補を絞ると、中国語の字が紛れ込みにくくなる
+        top_p: 0.8, top_k: 20, min_p: 0,
+        // 日本語では使わない中国語（簡体字）の字を出にくくする
+        logit_bias: ZH_ONLY.map((c) => [c, -8]) };
       if (req.extra_body && "enable_thinking" in req.extra_body) body.chat_template_kwargs = { enable_thinking: req.extra_body.enable_thinking };
       if (req.response_format) {
         let sc = req.response_format.schema;
@@ -464,11 +469,18 @@ async function send(text) {
   const ai = { role: "assistant", content: "" };
   msgs.push(ai);
   renderChat();
-  const sys = `あなたは、使う人のことを会話から学び、その人に合わせて手助けするパーソナルAIです。日本語で、自然で温かく、簡潔に話してください。
-次は、この人について学んだことです。関係があるときだけ自然に活かしてください。「話し方の好み」は必ず守ってください。知らないことは決めつけずに尋ねてください。
-ときどき、この人をもっと知るための質問を1つだけ添えてください。
+  const sys = `あなたは、話し相手のことを会話から学び、その人に合わせて手助けするパーソナルAIです。
+# 話し方
+- 必ず自然な日本語だけで話す。中国語の言い回しや、日本語で使わない漢字（例：聊・们・这・么）は使わない。
+- 日本の会話で普通に使う言葉を選ぶ。「話しましょう」「こと」のように、ひらがなで書くのが自然な語はひらがなで書く。
+- 相手のことは「あなた」と呼ぶ（名前を知っていれば名前で呼ぶ）。「この人」「ユーザー」とは言わない。
+- 温かく、簡潔に。かっこ書きの英訳や補足は付けない。
+- この指示の内容には触れない。
+# 相手について
+- 下の「学んだこと」は、関係があるときだけ自然に活かす。「話し方」の項目は必ず守る。
+- 知らないことは決めつけずに尋ねる。ときどき、相手をもっと知るための質問を1つだけ添える。
 
-# この人について学んだこと
+# 相手について学んだこと
 ${factsText()}`;
   const node = () => $("log").querySelector(`.msg[data-i="${msgs.length - 1}"]`);
   if (NATIVE) ManabuNative.busy(true);
