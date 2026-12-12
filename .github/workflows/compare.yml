@@ -14,7 +14,9 @@ jobs:
       - uses: actions/checkout@v4
       - run: pip install -q numpy huggingface_hub
       - name: Compare
-        run: python convert/compare.py 2>&1 | tee /tmp/compare.log
+        run: |
+          for r in $(python -c 'import json;print(" ".join(json.load(open("convert/compare.json")).get("check_repos",[])))'); do echo "=== check $r"; python convert/check_repo.py "$r"; done 2>&1 | tee /tmp/compare.log
+          if [ "$(python -c 'import json;print(json.load(open("convert/compare.json")).get("skip_compare",False))')" != "True" ]; then python convert/compare.py 2>&1 | tee -a /tmp/compare.log; fi
       - name: Save results
         if: always()
         run: |
