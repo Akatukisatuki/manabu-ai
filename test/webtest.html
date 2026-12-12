@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><title>webtest</title></head>
-<body><pre id="out"></pre>
+<body style="font:16px sans-serif;padding:12px"><h3>動作テスト</h3><p id="prog">準備中…</p><p id="sum" style="font-size:20px;font-weight:bold"></p><pre id="out" style="white-space:pre-wrap;font-size:12px"></pre>
 <script type="module">
 // アプリと同じ順番で WebLLM にお願いを送り、失敗したときの詳しい記録を残す試験ページ
 const q = new URLSearchParams(location.search);
@@ -19,13 +19,14 @@ async function chat(engine, label, req) {
     if (req.stream) {
       let txt = "";
       for await (const c of await engine.chat.completions.create(req)) txt += c.choices?.[0]?.delta?.content || "";
-      log(label, "OK", Math.round(performance.now() - t0) + "ms", JSON.stringify(txt.slice(0, 120)));
+      log(label, "OK", Math.round(performance.now() - t0) + "ms", JSON.stringify(txt.slice(0, 300)));
+      document.getElementById("sum").textContent = "返事が出ました：" + txt.replace(/<think>[\s\S]*?<\/think>/g, "").trim().slice(0, 200);
     } else {
       const r = await engine.chat.completions.create(req);
       log(label, "OK", Math.round(performance.now() - t0) + "ms", JSON.stringify((r.choices?.[0]?.message?.content || "").slice(0, 160)));
     }
     return true;
-  } catch (e) { log(label, "ERROR", errInfo(e)); return false; }
+  } catch (e) { log(label, "ERROR", errInfo(e)); document.getElementById("sum").textContent = "エラー：" + String(e?.message || e).slice(0, 150); return false; }
 }
 // GPU が落ちた理由と、検証エラーを記録する
 const origReq = GPUAdapter.prototype.requestDevice;
@@ -43,7 +44,7 @@ GPUAdapter.prototype.requestDevice = async function (desc) {
   log("adapter features", [...(a?.features || [])].includes("shader-f16") ? "f16" : "no-f16");
   let engine;
   try {
-    const opts = { initProgressCallback: (r) => { if (/Finish|cache|%/.test(r.text) && Math.random() < 0.05) log("progress", r.text.slice(0, 80)); } };
+    const opts = { initProgressCallback: (r) => { document.getElementById("prog").textContent = r.text.slice(0, 90); if (/Finish|cache|%/.test(r.text) && Math.random() < 0.05) log("progress", r.text.slice(0, 80)); } };
     engine = USE_WORKER
       ? await webllm.CreateWebWorkerMLCEngine(new Worker(new URL("../worker.js", import.meta.url), { type: "module" }), MODEL, opts)
       : await webllm.CreateMLCEngine(MODEL, opts, q.get("pcs") ? { prefill_chunk_size: Number(q.get("pcs")) } : undefined);
