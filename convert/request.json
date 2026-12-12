@@ -1,10 +1,11 @@
 {
   "candidates": [
-    "mlabonne/Qwen3-4B-abliterated"
+    "huihui-ai/Qwen2.5-1.5B-Instruct-abliterated",
+    "Orion-zhen/Qwen2.5-1.5B-Instruct-abliterated"
   ],
-  "search": "Qwen3-4B-abliterated",
-  "official_mlc": "mlc-ai/Qwen3-4B-q4f32_1-MLC",
-  "quantization": "q4f32_1",
-  "target_name": "Qwen3-4B-abliterated-q4f32_1-MLC",
-  "run": 10
+  "search": "Qwen2.5-1.5B-Instruct-abliterated",
+  "official_mlc": "mlc-ai/Qwen2.5-1.5B-Instruct-q4f16_1-MLC",
+  "quantization": "q4f16_1",
+  "target_name": "Qwen2.5-1.5B-abliterated-q4f16_1-MLC",
+  "run": 11
 }
