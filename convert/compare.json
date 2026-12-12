@@ -1,10 +1,9 @@
 {
-  "run": 4,
+  "run": 5,
   "skip_compare": true,
   "find_gguf": [
-    "Qwen3-4B-abliterated GGUF",
-    "Qwen3-8B-abliterated GGUF",
-    "Qwen3-4B abliterated gguf",
-    "Qwen3-8B abliterated gguf"
+    "Qwen3.5-9B-abliterated GGUF",
+    "Qwen3.5-9B abliterated",
+    "Qwen3.5-4B-abliterated GGUF"
   ]
 }
