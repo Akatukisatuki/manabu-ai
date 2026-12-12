@@ -59,6 +59,14 @@ print("official files:", sorted(p.name for p in official.iterdir()))
 # 3. 変換
 out = work / "out"
 cmd = [sys.executable, str(Path(__file__).with_name("run_mlc.py")), "convert_weight", str(src), "--quantization", req["quantization"], "--device", "cpu", "-o", str(out)]
+# 公式版と同じ形（例：文章だけの版）で変換する
+try:
+    official_type = json.loads((official / "mlc-chat-config.json").read_text()).get("model_type")
+except Exception:
+    official_type = None
+if official_type:
+    cmd += ["--model-type", official_type]
+    result["model_type"] = official_type
 print("run:", " ".join(cmd), flush=True)
 r = subprocess.run(cmd)
 if r.returncode != 0:

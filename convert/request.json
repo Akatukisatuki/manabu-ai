@@ -8,5 +8,5 @@
   "official_mlc": "mlc-ai/Qwen3.5-4B-q4f16_1-MLC",
   "quantization": "q4f16_1",
   "target_name": "Qwen3.5-4B-abliterated-q4f16_1-MLC",
-  "run": 6
+  "run": 7
 }
