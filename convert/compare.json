@@ -1,9 +1,14 @@
 {
-  "run": 5,
+  "run": 6,
   "skip_compare": true,
   "find_gguf": [
-    "Qwen3.5-9B-abliterated GGUF",
-    "Qwen3.5-9B abliterated",
-    "Qwen3.5-4B-abliterated GGUF"
+    "Swallow GGUF",
+    "sarashina2.2 GGUF",
+    "Qwen3-Swallow GGUF",
+    "ELYZA GGUF",
+    "llm-jp-4 GGUF",
+    "japanese abliterated GGUF",
+    "Swallow abliterated",
+    "TinySwallow GGUF"
   ]
 }
