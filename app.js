@@ -232,6 +232,11 @@ async function loadModel(base) {
   $("prog").hidden = false; $("progBar").style.width = "0%";
   setState("AIを準備中…");
   try { await navigator.storage?.persist?.(); } catch {}
+  progAt = Date.now(); progStage = "AIの設定とGPUの確認";
+  $("progText").textContent = "AIの設定とGPUを確認しています…";
+  const stall = setInterval(() => {
+    if (Date.now() - progAt > 90000) $("progText").textContent = `「${progStage}」のところで1分半以上止まっています。Chromeを完全に閉じて（最近使ったアプリの一覧から上にスワイプ）、開き直してからもう一度お試しください。`;
+  }, 5000);
   try {
     await dropEngine(); renderChat();
     if (MOCK) {
@@ -262,19 +267,24 @@ async function loadModel(base) {
         ? "ダウンロードに失敗しました。通信状態を確認して、もう一度お試しください。"
         : "読み込みに失敗しました：" + msg.slice(0, 160);
   } finally {
+    clearInterval(stall);
     busy = false;
     $("loadBtn").disabled = false; $("switchModel").disabled = false;
     if (engine) $("prog").hidden = true;
     renderChat();
   }
 }
+// 読み込みがどこで止まったか分かるように、最後に進んだ時刻と段階を覚えておく
+let progAt = 0, progStage = "";
 function progress(r) {
   if (String(r.text || "").startsWith("[GPU]")) { gpuLog.push(r.text.slice(6)); gpuLog = gpuLog.slice(-4); return; }
+  progAt = Date.now();
   const p = Math.max(0, Math.min(1, r.progress || 0));
   $("progBar").style.width = (p * 100).toFixed(1) + "%";
   const t = String(r.text || "");
   const m = t.match(/(\d+)MB fetched/);
-  $("progText").textContent = m ? `ダウンロード中… ${m[1]}MB（${Math.round(p * 100)}%）` : /cache|Loading model from cache/i.test(t) ? `端末からAIを読み込み中…（${Math.round(p * 100)}%）` : `準備中…（${Math.round(p * 100)}%）`;
+  progStage = m ? "ダウンロード" : /Loading model from cache/i.test(t) ? "端末からの読み込み" : /Start to fetch/i.test(t) ? "ダウンロードの開始" : /shader/i.test(t) ? "GPUの準備" : "準備";
+  $("progText").textContent = m ? `ダウンロード中… ${m[1]}MB（${Math.round(p * 100)}%）` : /Loading model from cache/i.test(t) ? `端末からAIを読み込み中…（${Math.round(p * 100)}%）` : /Start to fetch/i.test(t) ? "ダウンロードを始めています…（最初の区切りまで少しかかります）" : /shader/i.test(t) ? `GPUの準備中…（${Math.round(p * 100)}%）` : `準備中…（${Math.round(p * 100)}%）`;
 }
 $("loadBtn").addEventListener("click", () => loadModel($("modelSel").value));
 $("switchModel").addEventListener("click", () => { $("modelSel").value = $("modelSel2").value; location.hash = "#chat"; loadModel($("modelSel2").value); });
