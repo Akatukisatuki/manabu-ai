@@ -1,18 +1,17 @@
 {
-  "run": 5,
-  "tokens": 4,
+  "run": 6,
+  "tokens": 16,
   "quick": true,
-  "minutes": 20,
+  "temp": 0,
+  "minutes": 40,
   "cases": [
     {
-      "model": "Qwen3.5-0.8B-q4f32_1-MLC",
-      "args": [
-        "--disable-gpu-watchdog"
-      ]
+      "model": "Qwen3-4B-q4f16_1-MLC"
     },
     {
-      "model": "Qwen3.5-0.8B-q4f32_1-MLC",
-      "pcs": 32
+      "model": "Qwen3-4B-abliterated-q4f16_1-MLC",
+      "hf": "Akatukisatuki/Qwen3-4B-abliterated-q4f16_1-MLC",
+      "mlib": "Qwen3-4B-q4f16_1-ctx4k_cs1k-webgpu.wasm"
     }
   ]
 }

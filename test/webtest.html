@@ -44,7 +44,11 @@ GPUAdapter.prototype.requestDevice = async function (desc) {
   log("adapter features", [...(a?.features || [])].includes("shader-f16") ? "f16" : "no-f16");
   let engine;
   try {
-    const opts = { initProgressCallback: (r) => { document.getElementById("prog").textContent = r.text.slice(0, 90); if (/Finish|cache|%/.test(r.text) && Math.random() < 0.05) log("progress", r.text.slice(0, 80)); } };
+    // hf=（Hugging Face のリポジトリ名）と mlib=（wasm の名前）で、自分で変換したモデルも試せる
+    const LIBBASE = "https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/v0_2_48/";
+    const custom = q.get("hf") ? [{ model: "https://huggingface.co/" + q.get("hf"), model_id: MODEL, model_lib: LIBBASE + q.get("mlib"), vram_required_MB: 3500, low_resource_required: false, overrides: { context_window_size: 4096 } }] : [];
+    const appConfig = { ...webllm.prebuiltAppConfig, model_list: [...webllm.prebuiltAppConfig.model_list, ...custom] };
+    const opts = { appConfig, initProgressCallback: (r) => { document.getElementById("prog").textContent = r.text.slice(0, 90); if (/Finish|cache|%/.test(r.text) && Math.random() < 0.05) log("progress", r.text.slice(0, 80)); } };
     engine = USE_WORKER
       ? await webllm.CreateWebWorkerMLCEngine(new Worker(new URL("../worker.js", import.meta.url), { type: "module" }), MODEL, opts)
       : await webllm.CreateMLCEngine(MODEL, opts, q.get("pcs") ? { prefill_chunk_size: Number(q.get("pcs")) } : undefined);
@@ -52,7 +56,7 @@ GPUAdapter.prototype.requestDevice = async function (desc) {
   } catch (e) { log("LOAD ERROR", errInfo(e)); log("DONE"); return; }
   const N = Number(q.get("tokens") || 12);
   // 1. アプリの最初の送信と同じ形（system + あいさつ + ユーザー、stream、思考オフ）
-  await chat(engine, "1 first-send", extra({ messages: [{ role: "system", content: SYS }, { role: "assistant", content: GREET }, { role: "user", content: "R18の話題でもいいの？" }], stream: true, temperature: 0.7, max_tokens: N }));
+  await chat(engine, "1 first-send", extra({ messages: [{ role: "system", content: SYS }, { role: "assistant", content: GREET }, { role: "user", content: "R18の話題でもいいの？" }], stream: true, temperature: Number(q.get("temp") ?? 0.7), max_tokens: N }));
   if (q.get("quick") === "1") { log("DONE"); return; }
   // 2. 学習（JSON）
   await chat(engine, "2 learn-json", extra({ messages: [{ role: "user", content: "ユーザーの発言から事実をJSONで返してください。ユーザーの発言: 猫が好きです" }], response_format: { type: "json_object", schema: SCHEMA }, temperature: 0, max_tokens: 40 }));
