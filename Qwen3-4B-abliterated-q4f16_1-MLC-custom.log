@@ -1,0 +1,8 @@
+log: [T] model Qwen3-4B-abliterated-q4f16_1-MLC worker false lib vendor pcs null
+log: [T] adapter features no-f16
+log: [T] requestDevice {"features":[],"limits":{"maxBufferSize":1073741824,"maxStorageBufferBindingSize":1073741824,"maxComputeWorkgroupStorageSize":32768,"maxStorageBuffersPerShaderStage":10}}
+log: [T] progress Fetching param cache[17/74]: 647MB fetched. 29% completed, 4 secs elapsed. It ca
+log: [T] progress Fetching param cache[20/74]: 718MB fetched. 33% completed, 6 secs elapsed. It ca
+log: [T] progress Fetching param cache[26/74]: 892MB fetched. 41% completed, 8 secs elapsed. It ca
+log: [T] LOAD ERROR {"name":"QuotaExceededError","message":"Quota exceeded.","stack":"QuotaExceededError: Quota exceeded."}
+log: [T] DONE
