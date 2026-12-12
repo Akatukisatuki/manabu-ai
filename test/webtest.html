@@ -3,8 +3,8 @@
 <body><pre id="out"></pre>
 <script type="module">
 // アプリと同じ順番で WebLLM にお願いを送り、失敗したときの詳しい記録を残す試験ページ
-import * as webllm from "../vendor/web-llm.js";
 const q = new URLSearchParams(location.search);
+const webllm = await import(q.get("lib") || "../vendor/web-llm.js");
 const MODEL = q.get("model") || "Qwen3.5-0.8B-q4f32_1-MLC";
 const USE_WORKER = q.get("worker") === "1";
 const log = (...a) => { const s = a.map((x) => typeof x === "string" ? x : JSON.stringify(x)).join(" "); console.log("[T] " + s); document.getElementById("out").textContent += s + "\n"; };
@@ -37,7 +37,7 @@ GPUAdapter.prototype.requestDevice = async function (desc) {
   return d;
 };
 (async () => {
-  log("model", MODEL, "worker", USE_WORKER);
+  log("model", MODEL, "worker", USE_WORKER, "lib", q.get("lib") || "vendor");
   const a = await navigator.gpu?.requestAdapter();
   log("adapter features", [...(a?.features || [])].includes("shader-f16") ? "f16" : "no-f16");
   let engine;

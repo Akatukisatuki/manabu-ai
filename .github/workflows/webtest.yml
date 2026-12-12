@@ -24,6 +24,13 @@ jobs:
           npm install --no-save playwright@1
           npx playwright install --with-deps chromium
           sudo apt-get install -y -q mesa-vulkan-drivers || true
+      - name: Bundle other WebLLM versions
+        run: |
+          for v in $(node -e 'const c=require("./test/webtest.json");console.log([...new Set(c.cases.map(x=>x.lib).filter(Boolean))].join(" "))'); do
+            mkdir -p /tmp/wl-$v && (cd /tmp/wl-$v && npm init -y >/dev/null && npm install -q @mlc-ai/web-llm@$v esbuild >/dev/null)
+            (cd /tmp/wl-$v && echo 'export * from "@mlc-ai/web-llm";' > entry.js && npx esbuild entry.js --bundle --format=esm --platform=browser --outfile=$GITHUB_WORKSPACE/test/wl-$v.js --log-level=warning)
+            ls -la test/wl-$v.js
+          done
       - name: Run test page
         run: |
           python3 -m http.server 8000 >/dev/null 2>&1 &

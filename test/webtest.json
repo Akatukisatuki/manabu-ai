@@ -1,19 +1,15 @@
 {
-  "run": 2,
+  "run": 3,
   "tokens": 8,
   "minutes": 20,
   "cases": [
     {
-      "model": "Qwen3.5-0.8B-q4f32_1-MLC",
-      "worker": false
-    },
-    {
-      "model": "LFM2.5-350M-q4f32_1-MLC",
-      "worker": false
+      "model": "Qwen3-0.6B-q4f32_1-MLC",
+      "lib": "0.2.79"
     },
     {
       "model": "Qwen3-0.6B-q4f32_1-MLC",
-      "worker": false
+      "lib": "0.2.80"
     }
   ]
 }
