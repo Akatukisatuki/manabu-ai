@@ -1,0 +1,6 @@
+{
+  "run": 1,
+  "ours": "Akatukisatuki/Qwen3-4B-abliterated-q4f16_1-MLC",
+  "official": "mlc-ai/Qwen3-4B-q4f16_1-MLC",
+  "layers": ["layers.0.", "layers.20."]
+}
