@@ -87,3 +87,17 @@ form.add select{flex:0 1 180px}
 form.add input{flex:1 1 220px}
 @media(prefers-reduced-motion:reduce){.st.new circle,.col li.flash{animation:none}.bar i{transition:none}}
 @media(max-width:520px){.fig{height:360px}.msg{max-width:94%}}
+
+/* 返事の評価（👍👎）と思い出 */
+.fb{align-self:flex-start;display:flex;gap:6px;align-items:center;margin-top:-6px;font-size:13px;color:var(--mute)}
+.fb button{border:1px solid var(--line,#ccc);background:none;border-radius:999px;min-width:40px;min-height:32px;font-size:15px;opacity:.55}
+.fb button[aria-pressed="true"]{opacity:1;border-color:var(--ink);background:var(--panel)}
+.fbwhy{align-self:flex-start;display:flex;flex-wrap:wrap;gap:6px;margin-top:-4px}
+.fbwhy .chip{min-height:34px;padding:4px 12px;font-size:13px}
+.fbother{display:flex;gap:6px;width:100%}
+.fbother input{flex:1;min-width:0;font:inherit;padding:6px 10px;border:2px solid var(--ink);border-radius:10px}
+.memh{margin-top:28px}
+.mems{list-style:none;padding:0;margin:0}
+.mems li{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line,#e5e5e5)}
+.mems li small{color:var(--mute)}
+.mems .acts button{background:none;border:none;color:var(--mute);font:inherit;min-height:40px}

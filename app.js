@@ -82,6 +82,11 @@ const newId = () => "f" + Date.now().toString(36) + Math.random().toString(36).s
 /* ---------- 状態 ---------- */
 let facts = ls.get("manabu.facts.v1", []);
 let msgs = ls.get("manabu.chat.v1", []);
+// 思い出（会話の要約）と、👍が付いた返事の例
+let episodes = ls.get("manabu.mem.v1", []);
+let liked = ls.get("manabu.liked.v1", []);
+const saveEpisodes = () => ls.set("manabu.mem.v1", episodes.slice(-200));
+const saveLiked = () => ls.set("manabu.liked.v1", liked.slice(-6));
 let maxBind = Infinity; // GPUが一度に扱えるメモリの上限（バイト）
 let engine = null, worker = null, loadedId = null, busy = false, f16 = true, gpuOk = null, gpuInfo = "", gpuLog = [], lostCount = 0;
 // AIを片付けて、ワーカーごと終了してメモリを返す
@@ -94,7 +99,7 @@ const fresh = new Set();
 $("pause").checked = !!ls.get("manabu.paused", false);
 
 const saveFacts = () => ls.set("manabu.facts.v1", facts);
-const saveChat = () => ls.set("manabu.chat.v1", msgs.slice(-80).map((m) => ({ role: m.role, content: m.content, learned: m.learned })));
+const saveChat = () => ls.set("manabu.chat.v1", msgs.slice(-80).map((m) => ({ role: m.role, content: m.content, learned: m.learned, fb: m.fb, sum: m.sum })));
 const modelOf = (base) => MODELS.find((m) => m.base === base) || MODELS[0];
 // 安定モード（32ビット）がオンなら、16ビットに対応したGPUでも32ビット版を使う
 const useF16 = () => f16 && !ls.get("manabu.f32", false);
@@ -214,7 +219,11 @@ function renderChat() {
   msgs.forEach((m, i) => {
     h += `<div class="msg ${m.role}" data-i="${i}">${esc(m.content || "考えています…")}</div>`;
     if (m.learned?.length) h += `<div class="learned">${m.learned.map((k) => `<span class="dot" style="background:${LK[k]?.c || "var(--mute)"}"></span>`).join("")}${m.learned.length}件を学びました</div>`;
-    if (m.learning) h += `<div class="learned">学習中…</div>`;
+    if (m.learning) h += `<div class="learned">${m.learning === "mem" ? "思い出を整理中…" : "学習中…"}</div>`;
+    if (m.role === "assistant" && m.content && !(busy && i === msgs.length - 1)) {
+      h += `<div class="fb" data-i="${i}"><button type="button" data-fb="up" aria-pressed="${m.fb === "up"}" aria-label="よい返事">👍</button><button type="button" data-fb="down" aria-pressed="${m.fb === "down"}" aria-label="よくない返事">👎</button>${m.fbNote ? `<span>${esc(m.fbNote)}</span>` : ""}</div>`;
+      if (fbOpen === i) h += `<div class="fbwhy" data-i="${i}">${FB_REASONS.map((r) => `<button type="button" class="chip" data-why="${esc(r.k)}">${esc(r.k)}</button>`).join("")}<button type="button" class="chip" data-why="その他">その他</button>${fbOther ? `<form class="fbother"><input maxlength="120" placeholder="どこが嫌だった？（例：絵文字が多い）"><button class="btn" type="submit">伝える</button></form>` : ""}</div>`;
+    }
   });
   $("log").innerHTML = h;
   $("log").scrollTop = $("log").scrollHeight;
@@ -433,6 +442,98 @@ async function storageInfo() {
 }
 
 /* ---------- 会話と学習 ---------- */
+/* ---------- 返事の評価（👍👎）と思い出 ---------- */
+let fbOpen = -1, fbOther = false;
+// 👎 の理由 → 「話し方」に入れるルール。opp は反対のルール（入れるときに消す）
+const FB_REASONS = [
+  { k: "長すぎる", t: "返事は短めにまとめる", opp: "返事はもう少し詳しくする" },
+  { k: "短すぎる", t: "返事はもう少し詳しくする", opp: "返事は短めにまとめる" },
+  { k: "かたい", t: "くだけた、親しみやすい口調で話す", opp: "丁寧な言葉づかいで話す" },
+  { k: "なれなれしい", t: "丁寧な言葉づかいで話す", opp: "くだけた、親しみやすい口調で話す" },
+  { k: "日本語が不自然", t: "自然でシンプルな日本語で話す" },
+  { k: "話がずれている", t: "質問の意図をよく確かめてから答える" },
+];
+function addStyleRule(text, opp) {
+  if (opp) facts = facts.filter((f) => !(f.line === "style" && f.text === opp));
+  if (!facts.some((f) => f.line === "style" && f.text === text)) addFact({ line: "style", text, short: text.slice(0, 9), src: "feedback" });
+  saveFacts(); renderAll();
+}
+$("log").addEventListener("click", async (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const box = b.closest("[data-i]"), i = Number(box?.dataset.i);
+  const m = msgs[i];
+  if (!m) return;
+  if (b.dataset.fb === "up") {
+    const prevU = [...msgs.slice(0, i)].reverse().find((x) => x.role === "user")?.content || "";
+    if (m.fb === "up") { m.fb = undefined; liked = liked.filter((x) => x.a !== m.content.slice(0, 200)); m.fbNote = ""; }
+    else { m.fb = "up"; liked.push({ u: prevU.slice(0, 150), a: m.content.slice(0, 200), at: Date.now() }); m.fbNote = "この感じの返事を参考にします"; }
+    saveLiked(); fbOpen = -1; saveChat(); renderChat();
+  } else if (b.dataset.fb === "down") {
+    if (m.fb === "down") { m.fb = undefined; fbOpen = -1; m.fbNote = ""; }
+    else { m.fb = "down"; fbOpen = i; fbOther = false; m.fbNote = "どこが嫌でしたか？"; if (liked.some((x) => x.a === m.content.slice(0, 200))) { liked = liked.filter((x) => x.a !== m.content.slice(0, 200)); saveLiked(); } }
+    saveChat(); renderChat();
+  } else if (b.dataset.why) {
+    if (b.dataset.why === "その他") { fbOther = true; renderChat(); $("log").querySelector(".fbother input")?.focus(); return; }
+    const r = FB_REASONS.find((x) => x.k === b.dataset.why);
+    addStyleRule(r.t, r.opp);
+    m.fbNote = `「${r.t}」を話し方に加えました`; fbOpen = -1; saveChat(); renderChat();
+  }
+});
+$("log").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target.closest(".fbother"), i = Number(f?.closest("[data-i]")?.dataset.i), m = msgs[i];
+  const why = f?.querySelector("input")?.value.trim();
+  if (!m || !why) return;
+  fbOpen = -1; m.fbNote = "話し方のルールにしています…"; renderChat();
+  let rule = "";
+  try {
+    if (engine) {
+      const r = await engine.chat.completions.create({ messages: [{ role: "user", content: `ユーザーが、AIの返事について次の不満を伝えました。今後AIが守る「話し方のルール」を、日本語の短い一文（「〜する」の形、30文字以内）で1つだけ書いてください。ルールの文だけを出力してください。\n\nAIの返事: ${m.content.slice(0, 300)}\nユーザーの不満: ${why}` }], temperature: 0, max_tokens: 60, extra_body: { enable_thinking: false } });
+      rule = stripThink(r.choices?.[0]?.message?.content || "").trim().split("\n")[0].replace(/^[「『"]|[」』"]$/g, "").slice(0, 60);
+    }
+  } catch {}
+  if (!rule) rule = `次のことに気をつける：${why}`;
+  addStyleRule(rule);
+  m.fbNote = `「${rule}」を話し方に加えました`; saveChat(); renderChat();
+});
+
+// 会話から、いまの話に関係ありそうな思い出を選ぶ（2文字ずつの重なりで比べる）
+const grams = (t) => { const g = new Set(), x = String(t).replace(/\s/g, ""); for (let i = 0; i < x.length - 1; i++) g.add(x.slice(i, i + 2)); return g; };
+function memoryText(query) {
+  if (!episodes.length) return "";
+  const recent = episodes.slice(-2);
+  const q = grams(query);
+  const scored = episodes.slice(0, -2).map((e) => { let n = 0; for (const g of grams(e.text)) if (q.has(g)) n++; return [n, e]; }).filter((x) => x[0] >= 3).sort((a, b) => b[0] - a[0]).slice(0, 3).map((x) => x[1]);
+  const day = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+  return [...scored, ...recent].map((e) => `- ${day(e.at)}: ${e.text}`).join("\n");
+}
+function likedText() {
+  return liked.slice(-2).map((x) => `- 相手「${x.u}」→ あなた「${x.a}」`).join("\n");
+}
+// まだ要約していない会話が 4往復ぶんたまったら、思い出として要約して残す
+async function summarize(m) {
+  const todo = msgs.filter((x) => (x.role === "user" || x.role === "assistant") && x.content && !x.sum);
+  if (todo.length < 8) return;
+  const part = todo.slice(-14);
+  const convo = part.map((x) => `${x.role === "user" ? "ユーザー" : "AI"}: ${x.content.slice(0, 300)}`).join("\n");
+  const r = await engine.chat.completions.create(reqExtra(m, { messages: [{ role: "user", content: `次の会話を、あとで思い出せるように日本語の2〜3文で要約してください。話題、ユーザーについて分かったこと、決まったことや約束を中心に書きます。ユーザーは「ユーザー」、AIは「AI」と書きます。要約の文だけを出力してください。\n\n${convo}` }], temperature: 0.2, max_tokens: 220 }));
+  const text = stripThink(r.choices?.[0]?.message?.content || "").trim().replace(/^要約[:：]\s*/, "").slice(0, 400);
+  todo.forEach((x) => { x.sum = true; });
+  if (text) { episodes.push({ id: newId(), at: Date.now(), text }); saveEpisodes(); renderMemories(); }
+}
+function renderMemories() {
+  const day = (t) => { const d = new Date(t); return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`; };
+  $("mems").innerHTML = episodes.length
+    ? [...episodes].reverse().map((e) => `<li><span><small>${day(e.at)}</small><br>${esc(e.text)}</span><span class="acts"><button type="button" data-memdel="${esc(e.id)}">削除</button></span></li>`).join("")
+    : '<li class="empty">まだありません。4往復くらい話すと、会話の要約がここに残ります。</li>';
+}
+$("mems").addEventListener("click", (e) => {
+  const id = e.target.closest("[data-memdel]")?.dataset.memdel;
+  if (!id) return;
+  episodes = episodes.filter((x) => x.id !== id); saveEpisodes(); renderMemories();
+});
+
 function factsText(limit = 40) {
   if (!facts.length) return "（まだ何もない）";
   const recent = [...facts].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, limit);
@@ -485,7 +586,7 @@ async function send(text) {
 - 知らないことは決めつけずに尋ねる。ときどき、相手をもっと知るための質問を1つだけ添える。
 
 # 相手について学んだこと
-${factsText()}`;
+${factsText()}${(() => { const mt = memoryText(text); return mt ? `\n\n# 前に話したこと（思い出。関係があるときだけ触れる）\n${mt}` : ""; })()}${liked.length ? `\n\n# 相手が気に入った返事の例（口調や長さの参考に）\n${likedText()}` : ""}`;
   const node = () => $("log").querySelector(`.msg[data-i="${msgs.length - 1}"]`);
   if (NATIVE) ManabuNative.busy(true);
   try {
@@ -521,6 +622,9 @@ ${factsText()}`;
   ai.learning = true;
   renderChat();
   try { await learn(text, prevAI, ai, m); } catch {}
+  ai.learning = "mem";
+  if (msgs.filter((x) => (x.role === "user" || x.role === "assistant") && x.content && !x.sum).length >= 8) renderChat();
+  try { await summarize(m); } catch {}
   ai.learning = false;
   busy = false;
   if (NATIVE) ManabuNative.busy(false);
@@ -603,10 +707,10 @@ $("learnToggle").addEventListener("click", () => { $("pause").checked = !$("paus
 $("clearChat").addEventListener("click", () => { msgs = []; saveChat(); renderChat(); $("ioMsg").textContent = "会話の履歴を消しました。学んだことは残っています。"; });
 $("forget").addEventListener("click", () => { $("confirm").hidden = false; $("no").focus(); });
 $("no").addEventListener("click", () => { $("confirm").hidden = true; });
-$("yes").addEventListener("click", () => { facts = []; saveFacts(); $("confirm").hidden = true; renderAll(); $("ioMsg").textContent = "学んだことをすべて消しました。"; });
+$("yes").addEventListener("click", () => { facts = []; saveFacts(); episodes = []; saveEpisodes(); liked = []; saveLiked(); renderMemories(); $("confirm").hidden = true; renderAll(); $("ioMsg").textContent = "学んだことをすべて消しました。"; });
 $("exportBtn").addEventListener("click", () => {
   const d = new Date(), p = (n) => String(n).padStart(2, "0");
-  const blob = new Blob([JSON.stringify({ app: "manabu-ai", version: 1, exportedAt: Date.now(), facts }, null, 2)], { type: "application/json" });
+  const blob = new Blob([JSON.stringify({ app: "manabu-ai", version: 2, exportedAt: Date.now(), facts, episodes, liked }, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = `manabu-ai-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.json`;
@@ -628,6 +732,9 @@ $("importFile").addEventListener("change", async (e) => {
       facts.push({ id: typeof f.id === "string" ? f.id : newId(), line: f.line, text: f.text.slice(0, 200), short: String(f.short || f.text).slice(0, 9), at: Number(f.at) || Date.now(), src: "import" });
       n++;
     }
+    const haveE = new Set(episodes.map((x) => x.text));
+    for (const x of Array.isArray(d?.episodes) ? d.episodes : []) if (x && typeof x.text === "string" && !haveE.has(x.text)) episodes.push({ id: newId(), at: Number(x.at) || Date.now(), text: x.text.slice(0, 400) });
+    episodes.sort((a, b) => a.at - b.at); saveEpisodes(); renderMemories();
     saveFacts(); renderAll();
     $("ioMsg").textContent = `${n}件を読み込みました。`;
   } catch { $("ioMsg").textContent = "このファイルは読み込めませんでした。"; }
@@ -644,6 +751,7 @@ function mockEngine() {
         return { choices: [{ message: { content: JSON.stringify({ facts: f }) } }] };
       }
       if (/壊れて/.test(req.messages.at(-1)?.content || "")) throw new Error("The current Object has already been disposed");
+      if (!req.stream) return { choices: [{ message: { content: "（仮の要約）ユーザーは猫が好きで、エンジニアとして働いている。最近は登山にはまっている。" } }] };
       const txt = "（仮のAIの返事です）なるほど、覚えておきますね。ほかにも好きなことはありますか？";
       return (async function* () { for (const ch of txt) { await new Promise((r) => setTimeout(r, 5)); yield { choices: [{ delta: { content: ch } }] }; } })();
     } } },
@@ -651,6 +759,7 @@ function mockEngine() {
 }
 
 /* ---------- 起動 ---------- */
+renderMemories();
 if (NATIVE) {
   // アプリ版では使わない設定（GPUまわり）を隠す
   $("f32").closest("label").hidden = true; $("f32Note").hidden = true;
