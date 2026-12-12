@@ -1,0 +1,68 @@
+{
+  "ok": true,
+  "hf_user": "Akatukisatuki",
+  "source": "Goekdeniz-Guelmez/Josiefied-Qwen2.5-1.5B-Instruct-abliterated-v3",
+  "model_type": "qwen2",
+  "cache_files": [
+    "tensor-cache.json",
+    "tensor-cache.json"
+  ],
+  "compare": {
+    "official": 311,
+    "ours": 311,
+    "missing": [],
+    "extra": [],
+    "different": []
+  },
+  "keys": {
+    "official": [
+      [
+        "metadata",
+        "records"
+      ],
+      [
+        "dataPath",
+        "format",
+        "md5sum",
+        "nbytes",
+        "records"
+      ],
+      [
+        "byteOffset",
+        "dtype",
+        "format",
+        "name",
+        "nbytes",
+        "shape"
+      ]
+    ],
+    "ours": [
+      [
+        "metadata",
+        "records"
+      ],
+      [
+        "dataPath",
+        "format",
+        "md5sum",
+        "nbytes",
+        "records"
+      ],
+      [
+        "byteOffset",
+        "dtype",
+        "format",
+        "name",
+        "nbytes",
+        "shape"
+      ]
+    ]
+  },
+  "cache_written": [
+    "ndarray-cache.json",
+    "tensor-cache.json"
+  ],
+  "repo": "Akatukisatuki/Qwen2.5-1.5B-abliterated-q4f16_1-MLC",
+  "url": "https://huggingface.co/Akatukisatuki/Qwen2.5-1.5B-abliterated-q4f16_1-MLC",
+  "files": 39
+}
