@@ -99,7 +99,7 @@ const fresh = new Set();
 $("pause").checked = !!ls.get("manabu.paused", false);
 
 const saveFacts = () => ls.set("manabu.facts.v1", facts);
-const saveChat = () => ls.set("manabu.chat.v1", msgs.slice(-80).map((m) => ({ role: m.role, content: m.content, learned: m.learned, fb: m.fb, sum: m.sum })));
+const saveChat = () => ls.set("manabu.chat.v1", msgs.slice(-80).map((m) => ({ role: m.role, content: m.content, learned: m.learned, fb: m.fb, sum: m.sum, fbAuto: m.fbAuto || undefined, fbNote: m.fbAuto ? m.fbNote : undefined, fbRule: m.fbRule || undefined, fbOpp: m.fbOpp || undefined })));
 const modelOf = (base) => MODELS.find((m) => m.base === base) || MODELS[0];
 // 安定モード（32ビット）がオンなら、16ビットに対応したGPUでも32ビット版を使う
 const useF16 = () => f16 && !ls.get("manabu.f32", false);
@@ -221,7 +221,7 @@ function renderChat() {
     if (m.learned?.length) h += `<div class="learned">${m.learned.map((k) => `<span class="dot" style="background:${LK[k]?.c || "var(--mute)"}"></span>`).join("")}${m.learned.length}件を学びました</div>`;
     if (m.learning) h += `<div class="learned">${m.learning === "mem" ? "思い出を整理中…" : "学習中…"}</div>`;
     if (m.role === "assistant" && m.content && !(busy && i === msgs.length - 1)) {
-      h += `<div class="fb" data-i="${i}"><button type="button" data-fb="up" aria-pressed="${m.fb === "up"}" aria-label="よい返事">👍</button><button type="button" data-fb="down" aria-pressed="${m.fb === "down"}" aria-label="よくない返事">👎</button>${m.fbNote ? `<span>${esc(m.fbNote)}</span>` : ""}</div>`;
+      h += `<div class="fb" data-i="${i}"><button type="button" data-fb="up" aria-pressed="${m.fb === "up"}" aria-label="よい返事">👍</button><button type="button" data-fb="down" aria-pressed="${m.fb === "down"}" aria-label="よくない返事">👎</button>${m.fbNote ? `<span>${esc(m.fbNote)}</span>` : ""}${m.fbAuto ? `<button type="button" class="undo" data-undo="1">取り消す</button>` : ""}</div>`;
       if (fbOpen === i) h += `<div class="fbwhy" data-i="${i}">${FB_REASONS.map((r) => `<button type="button" class="chip" data-why="${esc(r.k)}">${esc(r.k)}</button>`).join("")}<button type="button" class="chip" data-why="その他">その他</button>${fbOther ? `<form class="fbother"><input maxlength="120" placeholder="どこが嫌だった？（例：絵文字が多い）"><button class="btn" type="submit">伝える</button></form>` : ""}</div>`;
     }
   });
@@ -453,10 +453,70 @@ const FB_REASONS = [
   { k: "日本語が不自然", t: "自然でシンプルな日本語で話す" },
   { k: "話がずれている", t: "質問の意図をよく確かめてから答える" },
 ];
+// 入れたルールと、消した反対のルールを返す（自動評価の取り消し用）
 function addStyleRule(text, opp) {
+  const removedOpp = !!opp && facts.some((f) => f.line === "style" && f.text === opp);
   if (opp) facts = facts.filter((f) => !(f.line === "style" && f.text === opp));
-  if (!facts.some((f) => f.line === "style" && f.text === text)) addFact({ line: "style", text, short: text.slice(0, 9), src: "feedback" });
+  const added = !facts.some((f) => f.line === "style" && f.text === text);
+  if (added) addFact({ line: "style", text, short: text.slice(0, 9), src: "feedback" });
   saveFacts(); renderAll();
+  return { added, removedOpp };
+}
+
+/* ---------- 反応からの自動評価（セミオート） ---------- */
+// 短い反応の言葉から、直前の返事への評価を読み取る。AIを使わないので一瞬で終わる
+const REACT_RULES = [
+  { k: "長すぎる", re: /長(すぎ|ス|い[よなねっ！!。…w]|いって|い$|ぇ|ー)|長文|もっと短く|短くして|短めに|簡潔に|要点だけ|[1-3一二三]行で/ },
+  { k: "短すぎる", re: /短(すぎ|い[よなね！!。]|い$)|もっと詳しく|詳しく(教えて|して|説明)|それだけ[？?]/ },
+  { k: "なれなれしい", re: /なれなれし|馴れ馴れし|敬語で|丁寧に(話|して)/ },
+  { k: "かたい", re: /(硬|堅)(い|すぎ)|かた(い[よなね！!。…]|い$|すぎ|っ苦し|苦し)|敬語(やめ|いらな|なし|じゃなく)|タメ口|ため口|もっと(気軽|フランク|砕け|くだけ|ゆるく)/ },
+  { k: "日本語が不自然", re: /日本語(が|おかし|変|へん)|意味(が)?(わか|分か)らな|変な(日本語|言葉)|何語/ },
+  { k: "話がずれている", re: /そう(じゃ|では)な(くて|いよ|いって)|聞いてな|話(が)?(ずれ|ズレ|違)|質問に答えて|そういうこと(じゃ|では)な/ },
+];
+const REACT_BAD = /微妙|イマイチ|いまいち|つまらな|ちがう|違うよ|違う$|ダメだ|だめだ|わかってな|分かってな/;
+const REACT_GOOD = /ありが[とと]|あざす|サンキュ|助か(る|った)|いいね|いいじゃん|最高|すご(い|っ)|わかりやすい|分かりやすい|それそれ|完璧|さすが|天才|うれし|嬉し|好き[!！♪]|^(笑|ｗ+|w+|草|ナイス)/;
+function detectReaction(text) {
+  const t = text.trim();
+  if (!t || t.length > 50) return null; // 長い発言は反応ではなく、新しい話とみなす
+  for (const r of REACT_RULES) if (r.re.test(t)) return { mood: "bad", reason: r.k };
+  if (REACT_BAD.test(t)) return { mood: "bad", reason: "" };
+  if (REACT_GOOD.test(t)) return { mood: "good", reason: "" };
+  return null;
+}
+// i 番目の返事に、自動で評価を付ける。手で評価した返事は上書きしない
+function autoFeedback(i, mood, reason) {
+  const m = msgs[i];
+  if (!m || m.role !== "assistant" || !ls.get("manabu.autofb", true) || $("pause").checked) return false;
+  if (m.fb && !m.fbAuto) return false;
+  if (m.fbAuto) undoAuto(m);
+  m.fbAuto = true;
+  if (mood === "good") {
+    const prevU = [...msgs.slice(0, i)].reverse().find((x) => x.role === "user")?.content || "";
+    m.fb = "up"; liked.push({ u: prevU.slice(0, 150), a: m.content.slice(0, 200), at: Date.now() }); saveLiked();
+    m.fbNote = "自動：喜んでもらえたので、この感じの返事を参考にします";
+  } else {
+    m.fb = "down";
+    const before = m.content.slice(0, 200);
+    if (liked.some((x) => x.a === before)) { liked = liked.filter((x) => x.a !== before); saveLiked(); }
+    const r = FB_REASONS.find((x) => x.k === reason);
+    if (r) {
+      const res = addStyleRule(r.t, r.opp);
+      m.fbRule = res.added ? r.t : ""; m.fbOpp = res.removedOpp ? r.opp : "";
+      m.fbNote = `自動：「${r.k}」と受け取り、「${r.t}」を話し方に加えました`;
+    } else {
+      fbOpen = i; fbOther = false;
+      m.fbNote = "自動：いまいちだったようです。理由を選ぶと話し方に反映します";
+    }
+  }
+  saveChat();
+  return true;
+}
+function undoAuto(m) {
+  if (m.fb === "up") { liked = liked.filter((x) => x.a !== m.content.slice(0, 200)); saveLiked(); }
+  if (m.fbRule) facts = facts.filter((f) => !(f.line === "style" && f.text === m.fbRule && f.src === "feedback"));
+  if (m.fbOpp && !facts.some((f) => f.line === "style" && f.text === m.fbOpp)) addFact({ line: "style", text: m.fbOpp, short: m.fbOpp.slice(0, 9), src: "feedback" });
+  if (m.fbRule || m.fbOpp) { saveFacts(); renderAll(); }
+  m.fb = undefined; m.fbAuto = false; m.fbRule = ""; m.fbOpp = ""; m.fbNote = ""; fbOpen = -1;
 }
 $("log").addEventListener("click", async (e) => {
   const b = e.target.closest("button");
@@ -464,6 +524,8 @@ $("log").addEventListener("click", async (e) => {
   const box = b.closest("[data-i]"), i = Number(box?.dataset.i);
   const m = msgs[i];
   if (!m) return;
+  if (b.dataset.undo) { undoAuto(m); saveChat(); renderChat(); return; }
+  if (b.dataset.fb || b.dataset.why) m.fbAuto = false;
   if (b.dataset.fb === "up") {
     const prevU = [...msgs.slice(0, i)].reverse().find((x) => x.role === "user")?.content || "";
     if (m.fb === "up") { m.fb = undefined; liked = liked.filter((x) => x.a !== m.content.slice(0, 200)); m.fbNote = ""; }
@@ -568,7 +630,11 @@ async function send(text) {
   if (busy || !text || !engine) return;
   busy = true;
   const m = modelOf(ls.get("manabu.model", MODELS[0].base));
-  const prevAI = [...msgs].reverse().find((x) => x.role === "assistant")?.content || "";
+  const prevIdx = msgs.map((x) => x.role).lastIndexOf("assistant");
+  const prevAI = msgs[prevIdx]?.content || "";
+  // 反応の言葉なら、返事を作る前に評価する（新しい話し方がこの返事から効く）
+  const quick = prevIdx >= 0 ? detectReaction(text) : null;
+  const autoDone = quick ? autoFeedback(prevIdx, quick.mood, quick.reason) : false;
   msgs.push({ role: "user", content: text });
   const ai = { role: "assistant", content: "" };
   msgs.push(ai);
@@ -621,7 +687,7 @@ ${factsText()}${(() => { const mt = memoryText(text); return mt ? `\n\n# 前に�
   if ($("pause").checked) { busy = false; if (NATIVE) ManabuNative.busy(false); renderChat(); return; }
   ai.learning = true;
   renderChat();
-  try { await learn(text, prevAI, ai, m); } catch {}
+  try { await learn(text, prevAI, ai, m, autoDone ? -1 : prevIdx); } catch {}
   ai.learning = "mem";
   if (msgs.filter((x) => (x.role === "user" || x.role === "assistant") && x.content && !x.sum).length >= 8) renderChat();
   try { await summarize(m); } catch {}
@@ -643,10 +709,12 @@ const SCHEMA = JSON.stringify({
         required: ["line", "text", "short"],
       },
     },
+    reaction: { type: "string", enum: ["good", "bad", "none"] },
+    reason: { type: "string", enum: [...FB_REASONS.map((r) => r.k), "none"] },
   },
-  required: ["facts"],
+  required: ["facts", "reaction", "reason"],
 });
-async function learn(userText, prevAI, ai, m) {
+async function learn(userText, prevAI, ai, m, prevIdx = -1) {
   const prompt = `ユーザーの発言から、ユーザー本人についての「今後も役立つ事実」を取り出してJSONで返してください。
 line の意味: basic=名前・呼び名・住む地域・家族など, likes=好きなこと・好み, work=仕事・学校・スキル, goals=目標・関心・取り組み中のこと, style=AIへの話し方の希望（長さ・口調など）
 ルール:
@@ -656,9 +724,14 @@ line の意味: basic=名前・呼び名・住む地域・家族など, likes=�
 - text は短い日本語の一文、short は9文字以内の短い名前。
 - text はユーザーについての文として書く（主語の「ユーザーは」は省く）。「あなた」「私」「僕」は使わない。AIのことは「AI」と書く。
 - ユーザーがAIに名前を付けたり、呼び方を決めたりしたら、line を style にして「AIを「○○」と呼ぶ」と書く。
-- 事実がなければ {"facts":[]}。
-例: 発言「猫を2匹飼ってて、仕事はエンジニアです」→ {"facts":[{"line":"likes","text":"猫を2匹飼っている","short":"猫2匹"},{"line":"work","text":"エンジニアとして働いている","short":"エンジニア"}]}
-例: 発言「あなたのことはアイルって呼ぶね。私のことはもみじって呼んで」→ {"facts":[{"line":"style","text":"AIを「アイル」と呼ぶ","short":"AI=アイル"},{"line":"basic","text":"「もみじ」と呼ばれたい","short":"もみじ"}]}
+- 事実がなければ facts は []。
+reaction と reason: 直前のAIの発言に、ユーザーがどう反応したか。
+- はっきり喜んでいる・褒めている・お礼を言っている → reaction "good"
+- はっきり不満を言っている → reaction "bad"。理由が ${FB_REASONS.map((r) => r.k).join("・")} のどれかなら reason にそれを、どれでもなければ "none"
+- 新しい話題や質問、ただの返事、迷うとき → reaction "none"（ほとんどの発言は none）
+例: 発言「猫を2匹飼ってて、仕事はエンジニアです」→ {"facts":[{"line":"likes","text":"猫を2匹飼っている","short":"猫2匹"},{"line":"work","text":"エンジニアとして働いている","short":"エンジニア"}],"reaction":"none","reason":"none"}
+例: 発言「あなたのことはアイルって呼ぶね。私のことはもみじって呼んで」→ {"facts":[{"line":"style","text":"AIを「アイル」と呼ぶ","short":"AI=アイル"},{"line":"basic","text":"「もみじ」と呼ばれたい","short":"もみじ"}],"reaction":"none","reason":"none"}
+例: 直前のAIの発言が長い説明で、発言「話が長くて読む気にならない」→ {"facts":[],"reaction":"bad","reason":"長すぎる"}
 
 すでに知っている事実:
 ${factsText(30)}
@@ -681,6 +754,11 @@ ${prevAI ? `直前のAIの発言: ${prevAI.slice(0, 200)}\n` : ""}ユーザー�
     got.push(a.line);
   }
   if (got.length) { ai.learned = got; renderAll(); }
+  // 言葉のルールで分からなかった反応を、AIの判定で補う。長い発言は新しい話として扱う
+  if (prevIdx >= 0 && userText.length <= 120 && (out?.reaction === "good" || out?.reaction === "bad")) {
+    const reason = FB_REASONS.some((r) => r.k === out.reason) ? out.reason : "";
+    autoFeedback(prevIdx, out.reaction, reason);
+  }
 }
 
 $("form").addEventListener("submit", (e) => { e.preventDefault(); const t = $("text").value; $("text").value = ""; grow(); send(t); });
@@ -703,6 +781,8 @@ $("f32").addEventListener("change", (e) => { ls.set("manabu.f32", e.target.check
 $("nosub").checked = !!ls.get("manabu.nosub", false);
 $("nosub").addEventListener("change", (e) => { ls.set("manabu.nosub", e.target.checked); $("nosubNote").textContent = `互換モードを${e.target.checked ? "オン" : "オフ"}にしました。「このAIに切り替える」で読み込み直すと反映されます。`; });
 $("pause").addEventListener("change", (e) => { ls.set("manabu.paused", e.target.checked); learnUI(); });
+$("autofb").checked = ls.get("manabu.autofb", true);
+$("autofb").addEventListener("change", (e) => ls.set("manabu.autofb", e.target.checked));
 $("learnToggle").addEventListener("click", () => { $("pause").checked = !$("pause").checked; ls.set("manabu.paused", $("pause").checked); learnUI(); });
 $("clearChat").addEventListener("click", () => { msgs = []; saveChat(); renderChat(); $("ioMsg").textContent = "会話の履歴を消しました。学んだことは残っています。"; });
 $("forget").addEventListener("click", () => { $("confirm").hidden = false; $("no").focus(); });
