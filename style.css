@@ -102,3 +102,6 @@ form.add input{flex:1 1 220px}
 .mems li small{color:var(--mute)}
 .mems .acts button{background:none;border:none;color:var(--mute);font:inherit;min-height:40px}
 .fb .undo{min-width:0;padding:0 10px;font-size:12px;opacity:1;color:var(--mute)}
+.mems li.sum small{color:var(--ink);font-weight:600}
+.field{display:block;margin:10px 0 4px;font-size:14px}
+.field input{display:block;width:100%;margin-top:6px;padding:10px;border:1px solid var(--line,#ccc);border-radius:10px;font:inherit}

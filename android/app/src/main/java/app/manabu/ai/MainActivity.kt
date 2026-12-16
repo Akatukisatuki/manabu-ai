@@ -70,6 +70,23 @@ class MainActivity : Activity() {
         else web.restoreState(savedInstanceState)
     }
 
+    // バックアップ先のフォルダを選んだ結果。ずっと使えるように許可を保存して、画面に名前を返す
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK_FOLDER) return
+        val uri = data?.data
+        var name = ""
+        if (resultCode == RESULT_OK && uri != null) {
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                Store.setFolder(this, uri)
+                name = Store.folderName(this).ifEmpty { "選んだフォルダ" }
+            } catch (_: Exception) {}
+        }
+        web.evaluateJavascript("window.__backupPicked&&window.__backupPicked(${org.json.JSONObject.quote(name)})", null)
+    }
+
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); web.saveState(outState) }
 
     @Deprecated("Deprecated in Java")
@@ -78,6 +95,7 @@ class MainActivity : Activity() {
     // 画面を離れても JavaScript（返事の受け取りと学習）が動き続けるよう、WebView は止めない
     override fun onPause() { super.onPause() }
 
+    private val PICK_FOLDER = 10
     private val chats = java.util.concurrent.ConcurrentHashMap<String, java.net.HttpURLConnection>()
     private fun deliver(id: String, kind: String, data: String) {
         val js = "window.__nchat&&window.__nchat(${org.json.JSONObject.quote(id)},${org.json.JSONObject.quote(kind)},${org.json.JSONObject.quote(data)})"
@@ -151,6 +169,19 @@ class MainActivity : Activity() {
             return id
         }
         @JavascriptInterface fun chatAbort(id: String) { kotlin.concurrent.thread { chats.remove(id)?.disconnect() } }
+        // 記憶はアプリ専用のファイルに保存する（ブラウザの簡易保存より大きく、丈夫）
+        @JavascriptInterface fun kvGet(key: String): String? = Store.get(ctx, key)
+        @JavascriptInterface fun kvSet(key: String, value: String) { Store.set(ctx, key, value) }
+        @JavascriptInterface fun backupFolder(): String = Store.folderName(ctx)
+        @JavascriptInterface fun pickBackupFolder() {
+            runOnUiThread {
+                @Suppress("DEPRECATION")
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), PICK_FOLDER)
+            }
+        }
+        @JavascriptInterface fun writeBackup(text: String, month: String): String = Store.writeBackup(ctx, text, month)
+        @JavascriptInterface fun readBackup(): String = Store.readBackup(ctx)
         @JavascriptInterface fun openUrl(url: String) {
             if (url.startsWith("https://")) runOnUiThread { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
         }

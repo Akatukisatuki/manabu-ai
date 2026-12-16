@@ -90,12 +90,26 @@
       <p class="hint" id="nosubNote" hidden>GPUが途中で止まるときはオンにします。変えたあとは「このAIに切り替える」で読み込み直してください。</p>
 
       <h2>バックアップ</h2>
-      <p class="hint">学んだことはこの端末のブラウザの中だけにあります。機種変更やほかの端末で使うときは、書き出して読み込んでください。</p>
+      <p class="hint">学んだことはこの端末の中だけにあります。機種変更やほかの端末で使うときは、書き出して読み込んでください。</p>
       <div class="row">
         <button class="ghost" id="exportBtn" type="button">学んだことを書き出す</button>
         <label class="ghost filebtn">読み込む<input type="file" id="importFile" accept="application/json,.json" hidden></label>
       </div>
       <p class="hint" id="ioMsg"></p>
+
+      <h2>記憶の自動バックアップ</h2>
+      <p class="hint" id="bkWebNote">アプリ版では、記憶を1日1回、自分で選んだフォルダに自動で保存できます。ブラウザ版では、上の「書き出す」を使ってください。</p>
+      <div id="bkBox" hidden>
+        <p class="hint" id="bkInfo"></p>
+        <div class="row">
+          <button class="ghost" id="bkPick" type="button">バックアップ先を選ぶ</button>
+          <button class="ghost" id="bkNow" type="button">今すぐバックアップ</button>
+          <button class="ghost" id="bkRestore" type="button">バックアップから戻す</button>
+        </div>
+        <label class="field">合言葉（任意。入れるとバックアップを暗号化します）<input type="password" id="bkPass" autocomplete="off" maxlength="200"></label>
+        <p class="hint">選んだフォルダはアプリを消しても残ります。入れ直したときは、同じフォルダを選んで「バックアップから戻す」を押してください。合言葉を忘れると、暗号化したバックアップは戻せません。</p>
+        <p class="hint" id="bkMsg"></p>
+      </div>
 
       <h2>消去</h2>
       <div class="row">

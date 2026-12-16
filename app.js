@@ -1,6 +1,6 @@
 // あなたを学ぶAI —— スマホの中だけで動き、会話から使う人のことを学ぶAI。
 // 通信するのは AI 本体のダウンロード（Hugging Face と GitHub の配布ファイル）だけです。
-// 会話と学んだことは、このブラウザの localStorage の中だけに保存します。
+// 会話と学んだことは、この端末の中だけに保存します（ブラウザ版は localStorage、アプリ版はアプリ専用のファイル）。
 import * as webllm from "./vendor/web-llm.js";
 
 const MOCK = new URLSearchParams(location.search).has("mock"); // 画面確認用の仮のAI
@@ -72,9 +72,29 @@ const CHIPS = ["自己紹介をさせて", "私に質問して", "私につい�
 /* ---------- 小道具 ---------- */
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+// アプリ版では、記憶をアプリ専用のファイルに保存する（ブラウザの簡易保存より大きく、丈夫）。
+// 前の版で簡易保存に入っていたものは、最初に読んだときにファイルへ移す。
+const NB = typeof window.ManabuNative !== "undefined" && typeof window.ManabuNative.kvGet === "function";
 const ls = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  get(k, d) {
+    try {
+      if (NB) {
+        const v = ManabuNative.kvGet(k);
+        if (v != null && v !== "") return JSON.parse(v);
+        const old = localStorage.getItem(k);
+        if (!old) return d;
+        ManabuNative.kvSet(k, old); try { localStorage.removeItem(k); } catch {}
+        return JSON.parse(old);
+      }
+      const v = localStorage.getItem(k); return v ? JSON.parse(v) : d;
+    } catch { return d; }
+  },
+  set(k, v) {
+    try {
+      const t = JSON.stringify(v);
+      if (NB) { ManabuNative.kvSet(k, t); try { localStorage.removeItem(k); } catch {} } else localStorage.setItem(k, t);
+    } catch {}
+  },
 };
 const stripThink = (s) => s.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trimStart();
 const newId = () => "f" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -85,7 +105,8 @@ let msgs = ls.get("manabu.chat.v1", []);
 // 思い出（会話の要約）と、👍が付いた返事の例
 let episodes = ls.get("manabu.mem.v1", []);
 let liked = ls.get("manabu.liked.v1", []);
-const saveEpisodes = () => ls.set("manabu.mem.v1", episodes.slice(-200));
+// 思い出は捨てずに、古いものから「月のまとめ」「年のまとめ」に畳む（consolidate）。下の上限は畳めなかったときの安全のため
+const saveEpisodes = () => ls.set("manabu.mem.v1", episodes.slice(NB ? -1000 : -300));
 const saveLiked = () => ls.set("manabu.liked.v1", liked.slice(-6));
 let maxBind = Infinity; // GPUが一度に扱えるメモリの上限（バイト）
 let engine = null, worker = null, loadedId = null, busy = false, f16 = true, gpuOk = null, gpuInfo = "", gpuLog = [], lostCount = 0;
@@ -99,7 +120,7 @@ const fresh = new Set();
 $("pause").checked = !!ls.get("manabu.paused", false);
 
 const saveFacts = () => ls.set("manabu.facts.v1", facts);
-const saveChat = () => ls.set("manabu.chat.v1", msgs.slice(-80).map((m) => ({ role: m.role, content: m.content, learned: m.learned, fb: m.fb, sum: m.sum, fbAuto: m.fbAuto || undefined, fbNote: m.fbAuto ? m.fbNote : undefined, fbRule: m.fbRule || undefined, fbOpp: m.fbOpp || undefined })));
+const saveChat = () => ls.set("manabu.chat.v1", msgs.slice(NB ? -400 : -80).map((m) => ({ role: m.role, content: m.content, learned: m.learned, fb: m.fb, sum: m.sum, fbAuto: m.fbAuto || undefined, fbNote: m.fbAuto ? m.fbNote : undefined, fbRule: m.fbRule || undefined, fbOpp: m.fbOpp || undefined })));
 const modelOf = (base) => MODELS.find((m) => m.base === base) || MODELS[0];
 // 安定モード（32ビット）がオンなら、16ビットに対応したGPUでも32ビット版を使う
 const useF16 = () => f16 && !ls.get("manabu.f32", false);
@@ -564,11 +585,10 @@ $("log").addEventListener("submit", async (e) => {
 const grams = (t) => { const g = new Set(), x = String(t).replace(/\s/g, ""); for (let i = 0; i < x.length - 1; i++) g.add(x.slice(i, i + 2)); return g; };
 function memoryText(query) {
   if (!episodes.length) return "";
-  const recent = episodes.slice(-2);
+  const recent = episodes.filter((e) => !e.level).slice(-2);
   const q = grams(query);
-  const scored = episodes.slice(0, -2).map((e) => { let n = 0; for (const g of grams(e.text)) if (q.has(g)) n++; return [n, e]; }).filter((x) => x[0] >= 3).sort((a, b) => b[0] - a[0]).slice(0, 3).map((x) => x[1]);
-  const day = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
-  return [...scored, ...recent].map((e) => `- ${day(e.at)}: ${e.text}`).join("\n");
+  const scored = episodes.filter((e) => !recent.includes(e)).map((e) => { let n = 0; for (const g of grams(e.text)) if (q.has(g)) n++; return [n, e]; }).filter((x) => x[0] >= 3).sort((a, b) => b[0] - a[0]).slice(0, 3).map((x) => x[1]);
+  return [...scored, ...recent].map((e) => `- ${memLabel(e)}: ${e.text}`).join("\n");
 }
 function likedText() {
   return liked.slice(-2).map((x) => `- 相手「${x.u}」→ あなた「${x.a}」`).join("\n");
@@ -584,10 +604,50 @@ async function summarize(m) {
   todo.forEach((x) => { x.sum = true; });
   if (text) { episodes.push({ id: newId(), at: Date.now(), text }); saveEpisodes(); renderMemories(); }
 }
+/* ---------- 思い出を畳む（月のまとめ → 年のまとめ） ---------- */
+const monthKey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
+const yearKey = (t) => String(new Date(t).getFullYear());
+const memLabel = (e) => e.level === "year" ? `${e.key}年のまとめ` : e.level === "month" ? `${e.key.replace("-", "年").replace(/年0?/, "年")}月のまとめ` : (() => { const d = new Date(e.at); return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`; })();
+const KEEP_DETAIL = 60, KEEP_MONTHS = 24;
+// 1回の会話で畳むのは1つだけ（重くならないように）
+async function consolidate(m) {
+  const plan = (() => {
+    const days = episodes.filter((e) => !e.level).sort((a, b) => a.at - b.at);
+    const nowM = monthKey(Date.now());
+    const oldDays = days.filter((e) => monthKey(e.at) !== nowM);
+    if (days.length > KEEP_DETAIL && oldDays.length) {
+      const key = monthKey(oldDays[0].at);
+      return { level: "month", key, batch: oldDays.filter((e) => monthKey(e.at) === key).slice(0, 25) };
+    }
+    const months = episodes.filter((e) => e.level === "month").sort((a, b) => a.at - b.at);
+    const nowY = yearKey(Date.now());
+    const oldMonths = months.filter((e) => yearKey(e.at) !== nowY);
+    if (months.length > KEEP_MONTHS && oldMonths.length) {
+      const key = yearKey(oldMonths[0].at);
+      return { level: "year", key, batch: oldMonths.filter((e) => yearKey(e.at) === key) };
+    }
+    return null;
+  })();
+  if (!plan || !plan.batch.length) return;
+  const prev = episodes.find((e) => e.level === plan.level && e.key === plan.key);
+  const label = memLabel({ level: plan.level, key: plan.key }).replace("のまとめ", "");
+  let list = plan.batch.map((e) => `- ${e.text}`).join("\n");
+  if (list.length > 3500) list = list.slice(0, 3500);
+  const r = await engine.chat.completions.create(reqExtra(m, { messages: [{ role: "user", content: `次は、${label}のユーザーとAIの会話の思い出です。${prev ? `\n\nこれまでのまとめ:\n${prev.text}\n\n追加の思い出:` : ""}\n${list}\n\nこれらを1つにまとめて、${label}に話したこと・出来事・ユーザーについて分かったこと・約束を、日本語の4〜5文で書いてください。ユーザーは「ユーザー」、AIは「AI」と書きます。まとめの文だけを出力してください。` }], temperature: 0.2, max_tokens: 400 }));
+  const text = stripThink(r.choices?.[0]?.message?.content || "").trim().replace(/^まとめ[:：]\s*/, "").slice(0, 700);
+  if (!text) return;
+  const ids = new Set(plan.batch.map((e) => e.id));
+  const lastAt = Math.max(...plan.batch.map((e) => e.at), prev?.at || 0);
+  episodes = episodes.filter((e) => !ids.has(e.id));
+  if (prev) { prev.text = text; prev.at = lastAt; }
+  else episodes.push({ id: newId(), at: lastAt, text, level: plan.level, key: plan.key });
+  episodes.sort((a, b) => a.at - b.at);
+  saveEpisodes(); renderMemories();
+}
+
 function renderMemories() {
-  const day = (t) => { const d = new Date(t); return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`; };
   $("mems").innerHTML = episodes.length
-    ? [...episodes].reverse().map((e) => `<li><span><small>${day(e.at)}</small><br>${esc(e.text)}</span><span class="acts"><button type="button" data-memdel="${esc(e.id)}">削除</button></span></li>`).join("")
+    ? [...episodes].reverse().map((e) => `<li${e.level ? ' class="sum"' : ""}><span><small>${esc(memLabel(e))}</small><br>${esc(e.text)}</span><span class="acts"><button type="button" data-memdel="${esc(e.id)}">削除</button></span></li>`).join("")
     : '<li class="empty">まだありません。4往復くらい話すと、会話の要約がここに残ります。</li>';
 }
 $("mems").addEventListener("click", (e) => {
@@ -596,9 +656,23 @@ $("mems").addEventListener("click", (e) => {
   episodes = episodes.filter((x) => x.id !== id); saveEpisodes(); renderMemories();
 });
 
-function factsText(limit = 40) {
+// AIに渡す「学んだこと」を選ぶ。話し方と呼び名などの基本は件数に関係なく必ず渡し、
+// それ以外は「いまの話に関係ありそうなもの」と「新しいもの」を合わせて limit 件まで渡す
+function factsText(limit = 30, query = "") {
   if (!facts.length) return "（まだ何もない）";
-  const recent = [...facts].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, limit);
+  const byNew = [...facts].sort((a, b) => (b.at || 0) - (a.at || 0));
+  const pick = new Set();
+  for (const k of ["style", "basic"]) byNew.filter((f) => f.line === k).slice(0, 20).forEach((f) => pick.add(f));
+  const rest = byNew.filter((f) => !pick.has(f));
+  let n = 0;
+  if (query) {
+    const q = grams(query);
+    rest.map((f) => { let c = 0; for (const g of grams(f.text)) if (q.has(g)) c++; return [c, f]; })
+      .filter((x) => x[0] >= 2).sort((a, b) => b[0] - a[0]).slice(0, Math.ceil(limit / 2))
+      .forEach((x) => { pick.add(x[1]); n++; });
+  }
+  for (const f of rest) { if (n >= limit) break; if (!pick.has(f)) { pick.add(f); n++; } }
+  const recent = byNew.filter((f) => pick.has(f));
   return LINES.map((l) => {
     const list = recent.filter((f) => f.line === l.k);
     return list.length ? `【${l.full}】` + list.map((f) => f.text).join("／") : "";
@@ -652,7 +726,7 @@ async function send(text) {
 - 知らないことは決めつけずに尋ねる。ときどき、相手をもっと知るための質問を1つだけ添える。
 
 # 相手について学んだこと
-${factsText()}${(() => { const mt = memoryText(text); return mt ? `\n\n# 前に話したこと（思い出。関係があるときだけ触れる）\n${mt}` : ""; })()}${liked.length ? `\n\n# 相手が気に入った返事の例（口調や長さの参考に）\n${likedText()}` : ""}`;
+${factsText(30, text)}${(() => { const mt = memoryText(text); return mt ? `\n\n# 前に話したこと（思い出。関係があるときだけ触れる）\n${mt}` : ""; })()}${liked.length ? `\n\n# 相手が気に入った返事の例（口調や長さの参考に）\n${likedText()}` : ""}`;
   const node = () => $("log").querySelector(`.msg[data-i="${msgs.length - 1}"]`);
   if (NATIVE) ManabuNative.busy(true);
   try {
@@ -691,11 +765,13 @@ ${factsText()}${(() => { const mt = memoryText(text); return mt ? `\n\n# 前に�
   ai.learning = "mem";
   if (msgs.filter((x) => (x.role === "user" || x.role === "assistant") && x.content && !x.sum).length >= 8) renderChat();
   try { await summarize(m); } catch {}
+  try { await consolidate(m); } catch {}
   ai.learning = false;
   busy = false;
   if (NATIVE) ManabuNative.busy(false);
   saveChat();
   renderChat();
+  maybeBackup();
 }
 
 const SCHEMA = JSON.stringify({
@@ -734,7 +810,7 @@ reaction と reason: 直前のAIの発言に、ユーザーがどう反応した
 例: 直前のAIの発言が長い説明で、発言「話が長くて読む気にならない」→ {"facts":[],"reaction":"bad","reason":"長すぎる"}
 
 すでに知っている事実:
-${factsText(30)}
+${factsText(30, userText)}
 
 ${prevAI ? `直前のAIの発言: ${prevAI.slice(0, 200)}\n` : ""}ユーザーの発言: ${userText.slice(0, 800)}`;
   const res = await engine.chat.completions.create(reqExtra(m, {
@@ -790,7 +866,7 @@ $("no").addEventListener("click", () => { $("confirm").hidden = true; });
 $("yes").addEventListener("click", () => { facts = []; saveFacts(); episodes = []; saveEpisodes(); liked = []; saveLiked(); renderMemories(); $("confirm").hidden = true; renderAll(); $("ioMsg").textContent = "学んだことをすべて消しました。"; });
 $("exportBtn").addEventListener("click", () => {
   const d = new Date(), p = (n) => String(n).padStart(2, "0");
-  const blob = new Blob([JSON.stringify({ app: "manabu-ai", version: 2, exportedAt: Date.now(), facts, episodes, liked }, null, 2)], { type: "application/json" });
+  const blob = new Blob([JSON.stringify(snapshot(), null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = `manabu-ai-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.json`;
@@ -803,7 +879,12 @@ $("importFile").addEventListener("change", async (e) => {
   e.target.value = "";
   if (!file) return;
   try {
-    const d = JSON.parse(await file.text());
+    const n = mergeData(JSON.parse(await file.text()));
+    $("ioMsg").textContent = `${n}件を読み込みました。`;
+  } catch { $("ioMsg").textContent = "このファイルは読み込めませんでした。"; }
+});
+// 書き出したデータ（またはバックアップ）を、今の記憶に足す。同じものは足さない
+function mergeData(d) {
     const list = Array.isArray(d?.facts) ? d.facts : [];
     const have = new Set(facts.map((f) => f.id)), texts = new Set(facts.map((f) => f.text));
     let n = 0;
@@ -813,12 +894,95 @@ $("importFile").addEventListener("change", async (e) => {
       n++;
     }
     const haveE = new Set(episodes.map((x) => x.text));
-    for (const x of Array.isArray(d?.episodes) ? d.episodes : []) if (x && typeof x.text === "string" && !haveE.has(x.text)) episodes.push({ id: newId(), at: Number(x.at) || Date.now(), text: x.text.slice(0, 400) });
+    for (const x of Array.isArray(d?.episodes) ? d.episodes : []) {
+      if (!x || typeof x.text !== "string" || haveE.has(x.text)) continue;
+      const e = { id: newId(), at: Number(x.at) || Date.now(), text: x.text.slice(0, 700) };
+      if ((x.level === "month" || x.level === "year") && typeof x.key === "string") { e.level = x.level; e.key = x.key.slice(0, 7); }
+      episodes.push(e);
+    }
     episodes.sort((a, b) => a.at - b.at); saveEpisodes(); renderMemories();
+    const haveL = new Set(liked.map((x) => x.a));
+    for (const x of Array.isArray(d?.liked) ? d.liked : []) if (x && typeof x.a === "string" && !haveL.has(x.a)) liked.push({ u: String(x.u || "").slice(0, 150), a: x.a.slice(0, 200), at: Number(x.at) || Date.now() });
+    saveLiked();
     saveFacts(); renderAll();
-    $("ioMsg").textContent = `${n}件を読み込みました。`;
-  } catch { $("ioMsg").textContent = "このファイルは読み込めませんでした。"; }
-});
+    return n;
+}
+const snapshot = () => ({ app: "manabu-ai", version: 3, exportedAt: Date.now(), facts, episodes, liked });
+
+/* ---------- 自動バックアップ（アプリ版。自分で選んだフォルダに、1日1回） ---------- */
+const BK = NB && typeof ManabuNative.pickBackupFolder === "function";
+const b64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+async function passKey(pass, salt) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 200000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+async function encryptData(obj, pass) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await passKey(pass, salt), new TextEncoder().encode(JSON.stringify(obj))));
+  return { app: "manabu-ai", enc: "aes-gcm-pbkdf2", salt: b64(salt), iv: b64(iv), data: b64(data) };
+}
+async function decryptData(d, pass) {
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(d.iv) }, await passKey(pass, unb64(d.salt)), unb64(d.data));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+const bkMsg = (t) => { $("bkMsg").textContent = t; };
+function bkUI() {
+  if (!BK) return;
+  $("bkBox").hidden = false; $("bkWebNote").hidden = true;
+  const name = ManabuNative.backupFolder(), at = ls.get("manabu.bkAt", 0);
+  $("bkInfo").textContent = name
+    ? `保存先：${name}${at ? `（最後のバックアップ：${new Date(at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}）` : ""}`
+    : "保存先がまだ決まっていません。「バックアップ先を選ぶ」で、ドキュメントなどのフォルダを選んでください。";
+  $("bkNow").disabled = $("bkRestore").disabled = !name;
+}
+async function doBackup(manual) {
+  if (!BK || !ManabuNative.backupFolder()) return;
+  // 入れ直した直後などで記憶が空のときは、前のバックアップを上書きしない
+  if (!manual && (ls.get("manabu.bkHold", false) || (!facts.length && !episodes.length))) return;
+  try {
+    const pass = ls.get("manabu.bkpass", "");
+    const data = pass ? await encryptData(snapshot(), pass) : snapshot();
+    const err = ManabuNative.writeBackup(JSON.stringify(data), monthKey(Date.now()));
+    if (err) { bkMsg("バックアップできませんでした：" + err); return; }
+    ls.set("manabu.bkAt", Date.now()); ls.set("manabu.bkHold", false);
+    bkUI(); if (manual) bkMsg("バックアップしました。");
+  } catch (e) { bkMsg("バックアップできませんでした：" + String(e?.message || e).slice(0, 80)); }
+}
+function maybeBackup() { if (BK && Date.now() - ls.get("manabu.bkAt", 0) > 20 * 3600e3) doBackup(false); }
+async function restoreBackup() {
+  const raw = ManabuNative.readBackup();
+  if (!raw) { bkMsg("このフォルダにバックアップが見つかりませんでした。"); return; }
+  try {
+    let d = JSON.parse(raw);
+    if (d?.enc) {
+      const pass = $("bkPass").value;
+      if (!pass) { bkMsg("暗号化されたバックアップです。下の「合言葉」を入れてから、もう一度押してください。"); $("bkPass").focus(); return; }
+      try { d = await decryptData(d, pass); } catch { bkMsg("合言葉が違うか、ファイルが壊れています。"); return; }
+    }
+    const before = episodes.length, n = mergeData(d);
+    ls.set("manabu.bkHold", false);
+    bkMsg(`学んだことを${n}件、思い出を${episodes.length - before}件戻しました。`);
+  } catch { bkMsg("バックアップを読み込めませんでした。"); }
+}
+if (BK) {
+  $("bkPass").value = ls.get("manabu.bkpass", "");
+  $("bkPick").addEventListener("click", () => ManabuNative.pickBackupFolder());
+  window.__backupPicked = (name) => {
+    bkUI();
+    if (!name) return;
+    if (ManabuNative.readBackup()) {
+      // 前のバックアップがあるフォルダ。戻すか、手で「今すぐ」を押すまでは自動で上書きしない
+      ls.set("manabu.bkHold", true);
+      bkMsg(`「${name}」に前のバックアップがあります。「バックアップから戻す」を押すと、記憶を戻せます。`);
+    } else { bkMsg(`保存先を「${name}」にしました。`); doBackup(true); }
+  };
+  $("bkNow").addEventListener("click", () => doBackup(true));
+  $("bkRestore").addEventListener("click", restoreBackup);
+  $("bkPass").addEventListener("change", (e) => { ls.set("manabu.bkpass", e.target.value); bkMsg(e.target.value ? "合言葉を設定しました。次のバックアップから暗号化します。" : "合言葉を外しました。次のバックアップから暗号化しません。"); });
+  bkUI();
+  setTimeout(maybeBackup, 5000);
+}
 
 /* ---------- 仮のAI（?mock で画面確認用） ---------- */
 function mockEngine() {

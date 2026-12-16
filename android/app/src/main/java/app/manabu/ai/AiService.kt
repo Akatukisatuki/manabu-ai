@@ -147,7 +147,8 @@ class AiService : Service() {
     private fun stopIfIdleOnMain() { android.os.Handler(mainLooper).post { if (Ai.process == null) stopIfIdle() else foreground("AIが動いています（${Ai.srvId}）") } }
 
     // ---------- llama-server ----------
-    private fun startServer(id: String) {
+    /** 最初は読める量を広げた設定（8192トークン、記憶の圧縮あり）で起動し、失敗したら前の設定で起動し直す */
+    private fun startServer(id: String, safe: Boolean = false) {
         val model = Ai.modelFile(this, id)
         if (!model.exists()) { Ai.srvState = "error"; Ai.srvError = "AI本体がまだありません"; return }
         if (Ai.process != null && Ai.srvId == id && Ai.srvState != "error") return
@@ -159,9 +160,9 @@ class AiService : Service() {
         val cmd = listOf(
             bin.absolutePath, "-m", model.absolutePath,
             "--host", "127.0.0.1", "--port", Ai.PORT.toString(),
-            "-c", "4096", "-np", "1", "-t", threads.toString(),
+            "-np", "1", "-t", threads.toString(),
             "--jinja", "--no-webui",
-        )
+        ) + (if (safe) listOf("-c", "4096") else listOf("-c", "8192", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"))
         try {
             val p = ProcessBuilder(cmd).redirectErrorStream(true).directory(filesDir).start()
             Ai.process = p
@@ -170,6 +171,10 @@ class AiService : Service() {
                 val code = try { p.waitFor() } catch (_: Exception) { -1 }
                 if (Ai.process === p) {
                     Ai.process = null
+                    if (!safe && Ai.srvState == "starting") {
+                        android.os.Handler(mainLooper).post { startServer(id, true) }
+                        return@thread
+                    }
                     Ai.srvState = "error"; Ai.srvError = "AIが終了しました（コード $code）\n" + Ai.logTail(8)
                     android.os.Handler(mainLooper).post { stopIfIdle() }
                 }
