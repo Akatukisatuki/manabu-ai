@@ -1,0 +1,62 @@
+# アバターカメラ（Android アプリ）を組み立てる。
+# どのブランチでも APK を Actions の成果物に置き、署名できたときは Releases にも置く
+# （main 以外からのものは「試作版」として。どちらも「最新」の印は付けないので、AI アプリの配布には影響しない）。
+name: avatar-camera
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'claude/**']
+    paths: [avatar-camera/**, .github/workflows/avatar-camera.yml]
+permissions:
+  contents: write
+concurrency: avatar-camera-${{ github.ref }}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: Fetch models and make the sample avatar
+        run: bash avatar-camera/tools/fetch_assets.sh
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          gradle -p avatar-camera testDebugUnitTest --no-daemon 2>&1 | tail -30
+      - name: Prepare signing key
+        env:
+          PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$PW" ] || [ ! -f android/release.keystore.enc ]; then echo "SIGN=none" >> $GITHUB_ENV; echo "debug signing"; exit 0; fi
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in android/release.keystore.enc -out /tmp/release.jks -pass env:PW
+          echo "SIGN=yes" >> $GITHUB_ENV
+          echo "KEYSTORE_FILE=/tmp/release.jks" >> $GITHUB_ENV
+      - name: Build APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          set -o pipefail
+          if [ "$SIGN" != "yes" ]; then unset KEYSTORE_FILE; fi
+          gradle -p avatar-camera assembleRelease --no-daemon --stacktrace 2>&1 | tail -60
+          cp avatar-camera/app/build/outputs/apk/release/app-release.apk avatar-camera.apk
+          ls -la avatar-camera.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: avatar-camera-apk
+          path: avatar-camera.apk
+      - name: Publish release
+        if: env.SIGN == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""; title="アバターカメラ ${{ github.run_number }}"
+          if [ "${{ github.ref_name }}" != "main" ]; then pre="--prerelease"; title="アバターカメラ（試作） ${{ github.run_number }}"; fi
+          gh release create "avatar-camera-${{ github.run_number }}" avatar-camera.apk --target "${{ github.sha }}" $pre --latest=false \
+            --title "$title" --notes "カメラに写った自分を3Dアバターに変える写真アプリ（Android）。avatar-camera.apk をダウンロードしてインストールしてください。"

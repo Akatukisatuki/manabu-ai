@@ -7,3 +7,14 @@ android/app/src/main/res/mipmap-*/
 android/.gradle/
 android/build/
 android/app/build/
+avatar-camera/app/src/main/assets/
+avatar-camera/.gradle/
+avatar-camera/build/
+avatar-camera/app/build/
+avatar-camera/local.properties
+avatar-camera/tools/preview/node_modules/
+avatar-camera/tools/preview/package*.json
+avatar-camera/tools/preview/*.png
+avatar-camera/tools/preview/*.json
+avatar-camera/tools/preview/*.vrm
+avatar-camera/.kotlin/

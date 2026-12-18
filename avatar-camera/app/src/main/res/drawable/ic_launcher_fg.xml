@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- カメラの中に、見本アバターの顔 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M36,38 L44,38 L48,32 L60,32 L64,38 L72,38 Q78,38 78,44 L78,70 Q78,76 72,76 L36,76 Q30,76 30,70 L30,44 Q30,38 36,38 Z" />
+    <path android:fillColor="#FFFFCCAE"
+        android:pathData="M54,44 A13,13 0 1,1 53.99,44 Z" />
+    <path android:fillColor="#FF4D2B1C"
+        android:pathData="M41.2,55 Q41,44 54,43.5 Q67,44 66.8,55 Q63,50 60,51.5 Q57,49 54,51.5 Q51,49 48,51.5 Q45,50 41.2,55 Z" />
+    <path android:fillColor="#FF1A0F0D"
+        android:pathData="M49,57 m-1.6,0 a1.6,2.3 0 1,0 3.2,0 a1.6,2.3 0 1,0 -3.2,0 Z M59,57 m-1.6,0 a1.6,2.3 0 1,0 3.2,0 a1.6,2.3 0 1,0 -3.2,0 Z" />
+    <path android:strokeColor="#FF8C2A2E" android:strokeWidth="1.2" android:strokeLineCap="round"
+        android:pathData="M51.5,62 Q54,64 56.5,62" />
+</vector>

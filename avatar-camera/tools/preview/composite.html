@@ -1,0 +1,34 @@
+<html><body style="margin:0;background:#000">
+<canvas id="bg" style="position:absolute;left:0;top:0"></canvas>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from './node_modules/three/examples/jsm/loaders/GLTFLoader.js';
+const P=new URLSearchParams(location.search); const name=P.get('f');
+const out=await (await fetch(name+".out.json")).json();
+const img=new Image(); img.src=name+'.png'; await img.decode();
+const W=img.width*1.0, H=img.height*1.0, S=Number(P.get('s')||1);
+const bg=document.getElementById('bg'); bg.width=W*S; bg.height=H*S; const c=bg.getContext('2d');
+c.drawImage(img,0,0,W*S,H*S);
+const erase=P.get('erase')!=='0';
+if(erase){ const e=out.erased; const oc=document.createElement('canvas'); oc.width=e.w; oc.height=e.h; const od=oc.getContext('2d').createImageData(e.w,e.h);
+ e.px.forEach((v,i)=>{ v=v>>>0; od.data[i*4]=(v>>16)&255; od.data[i*4+1]=(v>>8)&255; od.data[i*4+2]=v&255; od.data[i*4+3]=(v>>>24)&255; });
+ oc.getContext('2d').putImageData(od,0,0); c.imageSmoothingEnabled=true; c.drawImage(oc,0,0,W*S,H*S); }
+const r=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true}); r.setSize(W*S,H*S); r.setClearColor(0,0);
+r.domElement.style.position='absolute'; r.domElement.style.left='0'; r.domElement.style.top='0'; document.body.appendChild(r.domElement);
+r.toneMapping=THREE.ACESFilmicToneMapping;
+const scene=new THREE.Scene();
+scene.add(new THREE.AmbientLight(0xffffff,1.3)); const d=new THREE.DirectionalLight(0xfffaf2,2.0); d.position.set(-0.35,0.55,0.75); scene.add(d);
+const g=await new GLTFLoader().loadAsync('sample.vrm');
+const ext=g.parser.json.extensions.VRMC_vrm;
+const root=g.scene; root.matrixAutoUpdate=false; root.matrix.fromArray(out.root);
+if(P.get('avatar')!=='0') scene.add(root);
+for(const [bone,m] of Object.entries(out.bones)){ const o=await g.parser.getDependency('node', ext.humanoid.humanBones[bone].node); o.matrixAutoUpdate=false; o.matrix.fromArray(m); }
+// 表情
+const weights={};
+for(const [n,v] of Object.entries(out.expressions)){ const e=ext.expressions.preset[n]; if(!e) continue; for(const b of e.morphTargetBinds){ (weights[b.node]??=[]); weights[b.node][b.index]=(weights[b.node][b.index]||0)+v*b.weight; } }
+for(const [node,ws] of Object.entries(weights)){ const o=await g.parser.getDependency('node', Number(node)); o.traverse(m=>{ if(m.morphTargetInfluences) ws.forEach((v,i)=>{ if(v!==undefined) m.morphTargetInfluences[i]=Math.min(1,v); }); }); }
+const a=out.aspect; const cam=new THREE.OrthographicCamera(-a,a,1,-1,0.1,100); cam.position.set(0,0,10); cam.lookAt(0,0,0);
+r.render(scene,cam);
+window.done=true;
+</script></body></html>
