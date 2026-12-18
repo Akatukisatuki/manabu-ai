@@ -120,7 +120,19 @@ const fresh = new Set();
 $("pause").checked = !!ls.get("manabu.paused", false);
 
 const saveFacts = () => ls.set("manabu.facts.v1", facts);
-const saveChat = () => ls.set("manabu.chat.v1", msgs.slice(NB ? -400 : -80).map((m) => ({ role: m.role, content: m.content, learned: m.learned, fb: m.fb, sum: m.sum, fbAuto: m.fbAuto || undefined, fbNote: m.fbAuto ? m.fbNote : undefined, fbRule: m.fbRule || undefined, fbOpp: m.fbOpp || undefined })));
+// 学習用の会話記録（PCでAIを育てるときに使う）。1往復ずつ、評価（👍👎）と一緒に残す
+let tlog = ls.get("manabu.tlog.v1", []);
+const saveTlog = () => ls.set("manabu.tlog.v1", tlog.slice(-5000));
+function syncTlog() {
+  let changed = false;
+  for (const m of msgs) {
+    if (!m.tid) continue;
+    const t = tlog.find((x) => x.id === m.tid);
+    if (t && t.fb !== m.fb) { t.fb = m.fb; changed = true; }
+  }
+  if (changed) saveTlog();
+}
+const saveChat = () => { syncTlog(); ls.set("manabu.chat.v1", msgs.slice(NB ? -400 : -80).map((m) => ({ role: m.role, content: m.content, learned: m.learned, fb: m.fb, sum: m.sum, tid: m.tid, fbAuto: m.fbAuto || undefined, fbNote: m.fbAuto ? m.fbNote : undefined, fbRule: m.fbRule || undefined, fbOpp: m.fbOpp || undefined }))); };
 const modelOf = (base) => MODELS.find((m) => m.base === base) || MODELS[0];
 // 安定モード（32ビット）がオンなら、16ビットに対応したGPUでも32ビット版を使う
 const useF16 = () => f16 && !ls.get("manabu.f32", false);
@@ -756,6 +768,11 @@ ${factsText(30, text)}${(() => { const mt = memoryText(text); return mt ? `\n\n#
     ai.content = "返事を作れませんでした。もう一度送ってみてください。（" + msg.slice(0, 80) + "）";
     saveChat(); renderChat(); return;
   }
+  if (!$("pause").checked && ls.get("manabu.tlogOn", true)) {
+    ai.tid = newId();
+    tlog.push({ id: ai.tid, at: Date.now(), model: m.base, u: text, a: ai.content });
+    saveTlog(); tlogUI();
+  }
   saveChat();
   if (NATIVE && document.hidden) ManabuNative.notify("返事ができました", ai.content.slice(0, 120));
   if ($("pause").checked) { busy = false; if (NATIVE) ManabuNative.busy(false); renderChat(); return; }
@@ -858,12 +875,20 @@ $("nosub").checked = !!ls.get("manabu.nosub", false);
 $("nosub").addEventListener("change", (e) => { ls.set("manabu.nosub", e.target.checked); $("nosubNote").textContent = `互換モードを${e.target.checked ? "オン" : "オフ"}にしました。「このAIに切り替える」で読み込み直すと反映されます。`; });
 $("pause").addEventListener("change", (e) => { ls.set("manabu.paused", e.target.checked); learnUI(); });
 $("autofb").checked = ls.get("manabu.autofb", true);
+function tlogUI() {
+  const up = tlog.filter((x) => x.fb === "up").length, down = tlog.filter((x) => x.fb === "down").length;
+  $("tlogInfo").textContent = `いま${tlog.length}往復（👍${up}・👎${down}）。最大5000往復まで残します。`;
+}
+$("tlogOn").checked = ls.get("manabu.tlogOn", true);
+$("tlogOn").addEventListener("change", (e) => ls.set("manabu.tlogOn", e.target.checked));
+$("tlogClear").addEventListener("click", () => { tlog = []; saveTlog(); tlogUI(); $("tlogMsg").textContent = "学習用の会話記録を消しました。"; });
+tlogUI();
 $("autofb").addEventListener("change", (e) => ls.set("manabu.autofb", e.target.checked));
 $("learnToggle").addEventListener("click", () => { $("pause").checked = !$("pause").checked; ls.set("manabu.paused", $("pause").checked); learnUI(); });
 $("clearChat").addEventListener("click", () => { msgs = []; saveChat(); renderChat(); $("ioMsg").textContent = "会話の履歴を消しました。学んだことは残っています。"; });
 $("forget").addEventListener("click", () => { $("confirm").hidden = false; $("no").focus(); });
 $("no").addEventListener("click", () => { $("confirm").hidden = true; });
-$("yes").addEventListener("click", () => { facts = []; saveFacts(); episodes = []; saveEpisodes(); liked = []; saveLiked(); renderMemories(); $("confirm").hidden = true; renderAll(); $("ioMsg").textContent = "学んだことをすべて消しました。"; });
+$("yes").addEventListener("click", () => { facts = []; saveFacts(); episodes = []; saveEpisodes(); liked = []; saveLiked(); tlog = []; saveTlog(); tlogUI(); renderMemories(); $("confirm").hidden = true; renderAll(); $("ioMsg").textContent = "学んだことをすべて消しました。"; });
 $("exportBtn").addEventListener("click", () => {
   const d = new Date(), p = (n) => String(n).padStart(2, "0");
   const blob = new Blob([JSON.stringify(snapshot(), null, 2)], { type: "application/json" });
@@ -904,10 +929,16 @@ function mergeData(d) {
     const haveL = new Set(liked.map((x) => x.a));
     for (const x of Array.isArray(d?.liked) ? d.liked : []) if (x && typeof x.a === "string" && !haveL.has(x.a)) liked.push({ u: String(x.u || "").slice(0, 150), a: x.a.slice(0, 200), at: Number(x.at) || Date.now() });
     saveLiked();
+    const haveT = new Set(tlog.map((x) => x.id));
+    for (const x of Array.isArray(d?.log) ? d.log : []) {
+      if (!x || typeof x.id !== "string" || haveT.has(x.id) || typeof x.u !== "string" || typeof x.a !== "string") continue;
+      tlog.push({ id: x.id, at: Number(x.at) || Date.now(), model: String(x.model || ""), u: x.u.slice(0, 4000), a: x.a.slice(0, 8000), fb: x.fb === "up" || x.fb === "down" ? x.fb : undefined });
+    }
+    tlog.sort((a, b) => a.at - b.at); saveTlog(); tlogUI();
     saveFacts(); renderAll();
     return n;
 }
-const snapshot = () => ({ app: "manabu-ai", version: 3, exportedAt: Date.now(), facts, episodes, liked });
+const snapshot = () => ({ app: "manabu-ai", version: 4, exportedAt: Date.now(), facts, episodes, liked, log: tlog });
 
 /* ---------- 自動バックアップ（アプリ版。自分で選んだフォルダに、1日1回） ---------- */
 const BK = NB && typeof ManabuNative.pickBackupFolder === "function";

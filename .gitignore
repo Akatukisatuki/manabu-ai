@@ -7,3 +7,8 @@ android/app/src/main/res/mipmap-*/
 android/.gradle/
 android/build/
 android/app/build/
+
+# PCでAIを育てる道具
+pc/.venv/
+pc/baby/data/
+pc/baby/runs/

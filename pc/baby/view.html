@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIの成長日記</title>
+<style>
+:root{--ink:#16181d;--mute:#5d6470;--line:#e3e6ea;--panel:#f6f7f9;--a:#2563eb;--b:#e0731a}
+*{box-sizing:border-box}body{margin:0;font:15px/1.7 system-ui,-apple-system,"Hiragino Sans","Yu Gothic UI",sans-serif;color:var(--ink);background:#fff}
+main{max-width:920px;margin:0 auto;padding:24px 18px 60px}h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:28px 0 8px}
+.mute{color:var(--mute);font-size:13px}.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.tabs button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 14px;font:inherit;cursor:pointer}
+.tabs button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{background:var(--panel);border-radius:12px;padding:10px 14px}.stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.bar{height:10px;background:var(--line);border-radius:99px;overflow:hidden;margin:12px 0 4px}.bar i{display:block;height:100%;background:var(--a)}
+canvas{width:100%;height:260px;border:1px solid var(--line);border-radius:12px}
+.legend{display:flex;gap:16px;font-size:13px;color:var(--mute);margin-top:6px}.legend span::before{content:"";display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle;background:var(--c)}
+.day{border-left:3px solid var(--line);padding:4px 0 10px 14px;margin-left:4px}.day h3{font-size:14px;margin:0 0 4px}
+.day p{margin:2px 0;white-space:pre-wrap}.day p b{color:var(--mute);font-weight:500}.empty{color:var(--mute)}
+</style></head><body><main>
+<h1>AIの成長日記</h1><p class="mute">ゼロから育てているAIの様子です。15秒ごとに更新します。</p>
+<div class="tabs" id="tabs"></div><div id="body"><p class="empty">まだ育てているAIがありません。python train.py --size mame で育て始めてください。</p></div>
+</main><script>
+let runs = [], cur = null;
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const big = (n) => n >= 1e8 ? (n / 1e8).toFixed(2) + "億" : n >= 1e4 ? (n / 1e4).toFixed(0) + "万" : String(n);
+const hrs = (s) => s >= 3600 ? (s / 3600).toFixed(1) + "時間" : Math.round(s / 60) + "分";
+const SIZE = { mame: "お試し（mame）", ko: "本番（ko）", oya: "じっくり（oya）" };
+async function load() {
+  try { runs = await (await fetch("/api/runs")).json(); } catch { return; }
+  if (!runs.length) return;
+  if (!cur || !runs.some((r) => r.run === cur)) cur = runs[runs.length - 1].run;
+  render();
+}
+function render() {
+  document.getElementById("tabs").innerHTML = runs.map((r) => `<button aria-pressed="${r.run === cur}" data-r="${esc(r.run)}">${esc(r.run)}</button>`).join("");
+  const r = runs.find((x) => x.run === cur);
+  const pct = Math.min(100, 100 * (r.step || 0) / r.total_steps);
+  const books = (r.tokens || 0) * r.chars_per_token / 100000;
+  const live = r.updated && Date.now() / 1000 - r.updated < 300;
+  document.getElementById("body").innerHTML = `
+    <p class="mute">${esc(SIZE[r.size] || r.size)} ・ 頭の中の数値 ${big(r.params)}個 ・ ${(r.step || 0) >= r.total_steps ? "育ち終わりました" : live ? "育成中" : "止まっています"}</p>
+    <div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div><p class="mute">${pct.toFixed(1)}%（${(r.step || 0).toLocaleString()} / ${r.total_steps.toLocaleString()}歩）</p>
+    <div class="stats">
+      <div class="stat">読んだ量<b>${big(r.tokens || 0)}トークン</b></div>
+      <div class="stat">文庫本にすると<b>${Math.round(books).toLocaleString()}冊分</b></div>
+      <div class="stat">育てた時間<b>${hrs(r.elapsed || 0)}</b></div>
+      <div class="stat">残り<b>${live && r.eta ? "約" + hrs(r.eta) : "—"}</b></div>
+    </div>
+    <h2>誤差の変化（下がるほど、次の言葉を当てられるようになっている）</h2>
+    <canvas id="c" width="1800" height="520"></canvas>
+    <div class="legend"><span style="--c:var(--a)">学習中の誤差</span><span style="--c:var(--b)">テストの誤差</span></div>
+    <h2>成長日記（同じ書き出しの続きを、育つたびに書かせています）</h2>
+    ${[...r.diary].reverse().map((d) => `<div class="day"><h3>${d.step === 0 ? "生まれたて" : `${hrs(d.hours * 3600)}目・文庫本${Math.round(d.tokens * r.chars_per_token / 100000).toLocaleString()}冊分`}${d.note && d.step ? `（${esc(d.note)}）` : ""} <span class="mute">誤差 ${d.val}</span></h3>${d.texts.map((t) => `<p><b>${esc(t.p)}</b>${esc(t.t)}</p>`).join("")}</div>`).join("")}`;
+  draw(r);
+}
+function draw(r) {
+  const cv = document.getElementById("c"), g = cv.getContext("2d"), W = cv.width, H = cv.height, P = 60;
+  const all = [...r.loss, ...r.val];
+  if (!all.length) return;
+  const xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
+  const x0 = 0, x1 = Math.max(r.total_steps, ...xs), y0 = Math.max(0, Math.min(...ys) - 0.2), y1 = Math.min(Math.max(...ys), y0 + 12) + 0.2;
+  const X = (v) => P + (W - P * 1.5) * (v - x0) / (x1 - x0 || 1), Y = (v) => H - P + -(H - P * 1.6) * (Math.min(v, y1) - y0) / (y1 - y0 || 1);
+  g.clearRect(0, 0, W, H); g.font = "24px system-ui"; g.fillStyle = "#5d6470"; g.strokeStyle = "#e3e6ea"; g.lineWidth = 2;
+  for (let i = 0; i <= 4; i++) { const v = y0 + (y1 - y0) * i / 4; g.beginPath(); g.moveTo(P, Y(v)); g.lineTo(W - P / 2, Y(v)); g.stroke(); g.fillText(v.toFixed(1), 4, Y(v) + 8); }
+  const line = (pts, color) => { if (!pts.length) return; g.strokeStyle = color; g.lineWidth = 4; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke(); };
+  line(r.loss, "#2563eb"); line(r.val, "#e0731a");
+}
+document.getElementById("tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-r]"); if (b) { cur = b.dataset.r; render(); } });
+load(); setInterval(load, 15000);
+</script></body></html>

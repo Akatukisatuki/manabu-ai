@@ -74,6 +74,11 @@
       <label class="toggle"><input type="checkbox" id="autofb"> 反応から自動で評価する</label>
       <p class="hint">「長いよ」「ありがとう！」のような反応から、直前の返事に 👍／👎 を自動で付けます。付いた評価は「取り消す」で戻せます。手で付けた評価は上書きしません。</p>
 
+      <label class="toggle"><input type="checkbox" id="tlogOn"> 学習用に会話を記録する</label>
+      <p class="hint">PCでAIを育てるとき（追加学習）の材料にします。記録はこの端末とバックアップにだけ残ります。<span id="tlogInfo"></span></p>
+      <div class="row"><button class="ghost" id="tlogClear" type="button">学習用の記録を消す</button></div>
+      <p class="hint" id="tlogMsg"></p>
+
       <h2>AI本体</h2>
       <p class="hint" id="modelNow">まだ読み込んでいません。</p>
       <p class="hint" id="gpuLimitNote" hidden></p>
