@@ -927,7 +927,7 @@ async function send(text) {
 - 知らないことは決めつけずに尋ねる。ときどき、相手をもっと知るための質問を1つだけ添える。
 
 # 相手について学んだこと
-${factsText(30, text)}${(() => { const mt = memoryText(text); return mt ? `\n\n# 前に話したこと（思い出。関係があるときだけ触れる）\n${mt}` : ""; })()}${liked.length ? `\n\n# 相手が気に入った返事の例（口調や長さの参考に）\n${likedText()}` : ""}`;
+${factsText(30, text)}${(() => { const mt = memoryText(text); return mt ? `\n\n# 前に話したこと（思い出。関係があるときだけ触れる）\n${mt}` : ""; })()}${liked.length ? `\n\n# 相手が気に入った返事の例（口調や長さの参考に）\n${likedText()}` : ""}${insightConfirmed().length ? `\n\n# 相手が自分でも認めた傾向（気づきレポートより。押しつけず、関係があるときだけそっと活かす）\n${insightConfirmed().map((h) => "- " + h.title).join("\n")}` : ""}`;
   const node = () => $("log").querySelector(`.msg[data-i="${msgs.length - 1}"]`);
   const stage = (t) => { ai.stage = t; const n = node(); if (n && !ai.content) n.textContent = t; };
   if (NATIVE) ManabuNative.busy(true);
@@ -1020,6 +1020,7 @@ ${draft.slice(0, 2000)}` }], 0.2, 300);
   saveChat();
   renderChat();
   maybeBackup();
+  setTimeout(maybeAutoInsight, 3000);
 }
 
 const SCHEMA = JSON.stringify({
@@ -1267,6 +1268,200 @@ if (BK) {
   setTimeout(maybeBackup, 5000);
 }
 
+/* ---------- 気づきレポート ----------
+   あなたの言葉に繰り返し出てくるのに、自分では気づいていないかもしれないパターンを見つける。
+   1) 数える（AIなし）：口ぐせ・時間帯・戻ってくる話題・出なくなった話題・返事の好み
+   2) 読み解く（Meson）：②パターン → ③反証 → ⑤別の解釈 → ⑥根拠つきの仮説
+      根拠の引用は、実際の発言にあるかを確かめ、見つからない仮説は捨てる（作り話を防ぐ）
+   3) 答え合わせ：当たってる／違う／保留。当たったものはふだんの返事に活かし、違ったものは二度と言わない
+   診断や性格の型の決めつけはしない。立ち入った分野は、本人が許可したときだけ見る。 */
+const INS_MIN = 15;
+let insights = ls.get("manabu.insights.v1", []);
+const saveInsights = () => ls.set("manabu.insights.v1", insights.slice(-12));
+const insightConfirmed = () => insights.flatMap((r) => r.hyps || []).filter((h) => h.v === "yes").slice(-6);
+const INS_WORDS = [
+  { k: "逆接（でも・けど）", re: /でも|けど|しかし/ },
+  { k: "義務（〜しなきゃ・べき）", re: /しなきゃ|しないと|しなければ|べき|ねばならな|なきゃ/ },
+  { k: "あきらめ（どうせ・無理）", re: /どうせ|無理|しょうがない|仕方ない|しかたない/ },
+  { k: "迷い（迷う・どうしよう）", re: /迷|悩|どうしよう|わからない|分からない|わかんない/ },
+  { k: "前向き（楽しい・やりたい）", re: /楽し|嬉し|うれし|好き|やりたい|ワクワク|わくわく|最高/ },
+  { k: "自分を下げる（自分なんて・できない）", re: /(自分|僕|俺|私)なんて|ダメだ|だめだ|できない|向いてない/ },
+  { k: "疲れ（疲れ・しんどい）", re: /疲れ|しんどい|だるい|眠い|きつい/ },
+];
+const INS_STOP = new Set("今日 明日 昨日 自分 感じ 時間 本当 最近 普通 意味 仕事中 一緒 気持 大丈夫 必要 場合 理由 方法 何か 全部 結構 相手 返事 質問 会話 説明 教 話 人 事 物 方 時 今 前 後 中 気 日 年 月 回 的 AI".split(" "));
+const tod = (t) => { const h = new Date(t).getHours(); return h >= 5 && h < 11 ? "朝" : h < 17 ? "昼" : h < 22 ? "夕方〜夜" : "深夜"; };
+const dayKey = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+function insightStats(log) {
+  const n = log.length, half = Math.floor(n / 2);
+  const st = { n, from: log[0]?.at, to: log.at(-1)?.at };
+  st.tod = ["朝", "昼", "夕方〜夜", "深夜"].map((k) => [k, log.filter((x) => tod(x.at) === k).length]);
+  st.words = INS_WORDS.map((w) => {
+    const hit = log.filter((x) => w.re.test(x.u));
+    const a = log.slice(0, half).filter((x) => w.re.test(x.u)).length / Math.max(1, half);
+    const b = log.slice(half).filter((x) => w.re.test(x.u)).length / Math.max(1, n - half);
+    const night = hit.filter((x) => tod(x.at) === "深夜").length;
+    return { k: w.k, rate: hit.length / Math.max(1, n), trend: b - a > 0.08 ? "増えている" : a - b > 0.08 ? "減っている" : "", night: hit.length >= 3 && night / hit.length >= 0.5 };
+  }).filter((w) => w.rate >= 0.05).sort((x, y) => y.rate - x.rate);
+  // 話題：漢字・カタカナの言葉を数え、何日にもわたって出てくるもの／出なくなったもの
+  const days = new Map(), first = new Map(), last = new Map();
+  log.forEach((x, i) => {
+    for (const w of new Set(x.u.match(/[一-龥ァ-ヶー]{2,8}/g) || [])) {
+      if (INS_STOP.has(w)) continue;
+      if (!days.has(w)) days.set(w, new Set());
+      days.get(w).add(dayKey(x.at));
+      if (!first.has(w)) first.set(w, i);
+      last.set(w, i);
+    }
+  });
+  const count = (w) => log.filter((x) => x.u.includes(w)).length;
+  st.returning = [...days].filter(([, d]) => d.size >= 3).sort((a, b) => b[1].size - a[1].size).slice(0, 6).map(([w, d]) => [w, d.size]);
+  st.vanished = n >= 20 ? [...last].filter(([w, i]) => count(w) >= 2 && i < n * 0.6 && first.get(w) < n * 0.5).sort((a, b) => count(b[0]) - count(a[0])).slice(0, 4).map(([w]) => w) : [];
+  // 返事の好み：👍と👎の返事の長さ、本人が言った話し方の希望
+  const avg = (l) => l.length ? Math.round(l.reduce((s, x) => s + x.a.length, 0) / l.length) : 0;
+  st.likeLen = avg(log.filter((x) => x.fb === "up")); st.dislikeLen = avg(log.filter((x) => x.fb === "down"));
+  st.up = log.filter((x) => x.fb === "up").length; st.down = log.filter((x) => x.fb === "down").length;
+  st.styleRules = facts.filter((f) => f.line === "style").map((f) => f.text).slice(0, 6);
+  st.avgLen = Math.round(log.reduce((s, x) => s + x.u.length, 0) / Math.max(1, n));
+  st.qRate = log.filter((x) => /[？?]\s*$/.test(x.u)).length / Math.max(1, n);
+  return st;
+}
+function statsText(st) {
+  const pct = (v) => Math.round(v * 100) + "%";
+  return [
+    `会話：${st.n}回（${dayKey(st.from)}〜${dayKey(st.to)}）、発言の平均${st.avgLen}文字、質問の形の発言${pct(st.qRate)}`,
+    `時間帯：${st.tod.map(([k, v]) => `${k}${pct(v / Math.max(1, st.n))}`).join("・")}`,
+    st.words.length ? `よく出る言い回し：${st.words.map((w) => `${w.k}${pct(w.rate)}${w.trend ? `（${w.trend}）` : ""}${w.night ? "（深夜に多い）" : ""}`).join("・")}` : "",
+    st.returning.length ? `何日にもわたって戻ってくる話題：${st.returning.map(([w, d]) => `${w}（${d}日）`).join("・")}` : "",
+    st.vanished.length ? `前は出ていたのに最近出なくなった話題：${st.vanished.join("・")}` : "",
+    st.up + st.down ? `返事の評価：👍${st.up}回（平均${st.likeLen}文字）・👎${st.down}回（平均${st.dislikeLen}文字）` : "",
+    st.styleRules.length ? `本人が言った話し方の希望：${st.styleRules.join("／")}` : "",
+  ].filter(Boolean).join("\n");
+}
+// 実際の発言から、期間全体にばらけるように選ぶ
+function insightSample(log, budget = 2600) {
+  const pick = [], step = Math.max(1, log.length / 45);
+  for (let i = 0; i < log.length && pick.length < 45; i += step) pick.push(log[Math.floor(i)]);
+  let out = "", used = 0;
+  for (const x of pick) {
+    const d = new Date(x.at), line = `[${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}時] ${x.u.replace(/\s+/g, " ").slice(0, 90)}\n`;
+    if (used + line.length > budget) break;
+    out += line; used += line.length;
+  }
+  return out;
+}
+const insMsg = (t) => { $("insMsg").textContent = t; };
+let insRunning = false;
+async function runInsight(auto) {
+  if (insRunning || busy) return;
+  const log = tlog.filter((x) => x.u);
+  if (log.length < INS_MIN) { if (!auto) insMsg(`まだ会話が足りません。あと${INS_MIN - log.length}回くらい話すと作れます（「学習用に会話を記録する」がオンのときに数えます）。`); return; }
+  if (!engine) { if (!auto) insMsg("先に「会話」タブでAIを準備してください。"); return; }
+  const m = modelOf(loadedId || ls.get("manabu.model", MODELS[0].base));
+  insRunning = true; busy = true; renderChat();
+  if (NATIVE) ManabuNative.busy(true);
+  const t0 = Date.now();
+  try {
+    const st = insightStats(log);
+    const deep = $("insDeep").checked;
+    const rejected = insights.flatMap((r) => r.hyps || []).filter((h) => h.v === "no").map((h) => h.title).slice(-8);
+    const data = `次は、ある人がAIと話したときの、その人の発言の記録と集計です。この人自身が、自分では気づいていないかもしれない傾向を見つけるために使います。
+
+# 集計（機械で数えたもの）
+${statsText(st)}
+
+# 発言の抜粋（日付と時刻つき。期間全体からばらけるように選んだもの）
+${insightSample(log)}
+# 本人について分かっていること
+${factsText(20)}
+${rejected.length ? `\n# 以前に本人が「違う」と答えた見立て（同じことは言わない）\n${rejected.map((t) => "- " + t).join("\n")}\n` : ""}
+# 守ること
+- 病気や障害の診断、性格の型（〇〇タイプ等）の決めつけはしない。あくまで「かもしれない」という仮説にする
+- ${deep ? "健康・人間関係・お金などの立ち入った話題も、本人の許可があるので扱ってよい。ただし慎重に、やさしい言葉で" : "健康・宗教・政治・性的なこと・お金・家族の深い事情などの立ち入った話題には踏み込まない"}
+- 根拠は、上の抜粋にある本人の発言から、そのままの文字で引用する`;
+    const base = [{ role: "user", content: data }];
+    const ask = (body) => withSuffix(base, body);
+    const items = { type: "array", items: { type: "object", properties: { 見立て: { type: "string" }, 引用: { type: "array", items: { type: "string" }, maxItems: 2 } }, required: ["見立て", "引用"] }, maxItems: 4 };
+    insMsg("②構造が、繰り返し出てくるパターンを探しています…（1/4）");
+    const p2 = await completeJSON(m, ask(`あなたは「②構造・前提」の担当です。集計と発言から、本人が自分では気づいていないかもしれない「繰り返しのパターン」を最大4つ挙げ、それぞれの根拠となる発言を、抜粋からそのままの文字で1〜2個引用してください（日付の部分は除く）。JSONで書きます。`), { type: "object", properties: { patterns: items }, required: ["patterns"] }, 0.4, 600);
+    const pats = (Array.isArray(p2?.patterns) ? p2.patterns : []).filter((x) => x?.見立て).slice(0, 4);
+    if (!pats.length) throw new Error("パターンを見つけられませんでした。もう少し会話がたまってから、もう一度試してください。");
+    const list = pats.map((x, i) => `${i + 1}. ${x.見立て}（引用：${(x.引用 || []).join("／")}）`).join("\n");
+    const per = (key) => ({ type: "object", properties: { items: { type: "array", items: { type: "object", properties: { n: { type: "integer" }, [key]: { type: "string" } }, required: ["n", key] } } }, required: ["items"] });
+    insMsg("③反証が、思い込みでないか確かめています…（2/4）");
+    const p3 = await completeJSON(m, ask(`あなたは「③リスク・反証」の担当です。次の見立てそれぞれについて、「たまたまでは？」「別の理由では？」と疑い、反証を1文で書いてください。JSONで、n は見立ての番号です。\n${list}`), per("反証"), 0.4, 500);
+    insMsg("⑤代替案が、別の読み方を探しています…（3/4）");
+    const p5 = await completeJSON(m, ask(`あなたは「⑤代替案」の担当です。次の見立てそれぞれについて、同じ発言の、別の受け取り方を1文で書いてください。JSONで、n は見立ての番号です。\n${list}`), per("別の解釈"), 0.5, 500);
+    const pick = (o, n, key) => (Array.isArray(o?.items) ? o.items : []).find((x) => Number(x.n) === n)?.[key] || "";
+    const memo = pats.map((x, i) => `${i + 1}. 見立て：${x.見立て}\n   引用：${(x.引用 || []).join("／")}\n   反証：${pick(p3, i + 1, "反証")}\n   別の解釈：${pick(p5, i + 1, "別の解釈")}`).join("\n");
+    insMsg("⑥意思決定が、仮説にまとめています…（4/4）");
+    const p6 = await completeJSON(m, ask(`あなたは「⑥意思決定」の担当です。次のチームのメモ（原文）を読み、反証や別の解釈も踏まえて、本人に伝える「気づきの仮説」を最大3つにまとめてください。
+- title：仮説を短く（30文字以内。「〜かもしれない」で終える）
+- body：やさしい言葉で2〜3文。反証や別の解釈も一言添える
+- quotes：根拠になる本人の発言を、抜粋からそのままの文字で1〜2個
+- conf：確からしさ（低・中・高）。反証が強ければ低くする
+- question：本人が自分に問いかけてみるとよい質問を1つ
+根拠の弱いものは入れません。JSONで書きます。
+${memo}`), { type: "object", properties: { hyps: { type: "array", maxItems: 3, items: { type: "object", properties: { title: { type: "string" }, body: { type: "string" }, quotes: { type: "array", items: { type: "string" }, maxItems: 2 }, conf: { type: "string", enum: ["低", "中", "高"] }, question: { type: "string" } }, required: ["title", "body", "quotes", "conf", "question"] } } }, required: ["hyps"] }, 0.3, 900);
+    // 引用が本当にある発言かを確かめる（なければ、その仮説は捨てる）
+    const norm = (t) => String(t).replace(/^\[[^\]]*\]\s*/, "").replace(/[\s「」『』"]/g, "");
+    const all = log.map((x) => norm(x.u));
+    const hyps = (Array.isArray(p6?.hyps) ? p6.hyps : []).map((h) => {
+      const quotes = (h.quotes || []).map((q) => String(q).replace(/^\[[^\]]*\]\s*/, "").trim()).filter((q) => q.length >= 3 && all.some((u) => u.includes(norm(q))));
+      return { id: newId(), title: String(h.title || "").slice(0, 60), body: String(h.body || "").slice(0, 300), quotes: quotes.slice(0, 2), conf: ["低", "中", "高"].includes(h.conf) ? h.conf : "低", question: String(h.question || "").slice(0, 120) };
+    }).filter((h) => h.title && h.quotes.length && !rejected.includes(h.title));
+    const care = st.words.some((w) => /自分を下げる|疲れ/.test(w.k) && w.rate >= 0.2);
+    insights.push({ id: newId(), at: Date.now(), sec: Math.round((Date.now() - t0) / 1000), model: m.name, statsText: statsText(st), st, hyps, care, deep, teamMemo: memo });
+    saveInsights(); ls.set("manabu.insAt", Date.now()); ls.set("manabu.insN", log.length);
+    insMsg(hyps.length ? `できました（${Math.round((Date.now() - t0) / 1000)}秒）。` : "今回は、根拠の確かな仮説が見つかりませんでした。集計だけ載せています。");
+    renderInsights();
+  } catch (e) {
+    insMsg(String(e?.message || e).slice(0, 160));
+  } finally {
+    insRunning = false; busy = false;
+    if (NATIVE) ManabuNative.busy(false);
+    renderChat();
+  }
+}
+const VERD = { yes: "当たってる", no: "違う", hold: "保留" };
+function renderInsights() {
+  const r = insights.at(-1), older = insights.slice(0, -1).reverse();
+  const st = r?.st;
+  const bars = st ? `<div class="insbars">${st.tod.map(([k, v]) => `<span><i style="height:${Math.round(100 * v / Math.max(1, st.n))}%"></i><small>${k}</small></span>`).join("")}</div>` : "";
+  const hyp = (h, rid) => `<div class="hyp" data-r="${esc(rid)}" data-h="${esc(h.id)}"><h3>${esc(h.title)} <small>確からしさ：${esc(h.conf)}</small></h3><p>${esc(h.body)}</p>${h.quotes.map((q) => `<blockquote>${esc(q)}</blockquote>`).join("")}<p class="q">自分に聞いてみる：${esc(h.question)}</p><div class="row">${Object.entries(VERD).map(([k, t]) => `<button type="button" class="chip" data-v="${k}" aria-pressed="${h.v === k}">${t}</button>`).join("")}</div></div>`;
+  $("insOut").innerHTML = r ? `<p class="hint">${new Date(r.at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}に作成（${esc(r.model)}・${r.sec}秒）</p>
+    <h3 class="insh">数えて分かったこと</h3>${bars}<p class="insstats">${esc(r.statsText)}</p>
+    <h3 class="insh">気づきの仮説</h3>${r.hyps.length ? r.hyps.map((h) => hyp(h, r.id)).join("") : '<p class="hint">今回は、根拠の確かな仮説はありませんでした。</p>'}
+    ${r.care ? '<p class="hint care">つらさや疲れを表す言葉が多めでした。しんどい日が続くときは、信頼できる人や専門の相談窓口に話すことも選択肢に入れてください。</p>' : ""}
+    <details class="team"><summary>相談チームのメモ（②③⑤の原文）</summary><p>${esc(r.teamMemo)}</p></details>
+    ${older.length ? `<details class="team"><summary>前のレポート（${older.length}件）</summary>${older.map((o) => `<p><b>${new Date(o.at).toLocaleDateString("ja-JP")}</b>${esc(o.hyps.map((h) => `・${h.title}${h.v ? `（${VERD[h.v]}）` : ""}`).join("\n") || "仮説なし")}</p>`).join("")}</details>` : ""}
+    <div class="row"><button class="ghost" id="insDel" type="button">気づきレポートをすべて消す</button></div>`
+    : `<p class="hint">まだありません。会話が${INS_MIN}回くらいたまったら「今すぐ作る」を押してください（いま${tlog.length}回）。</p>`;
+}
+$("insOut").addEventListener("click", (e) => {
+  if (e.target.id === "insDel") { insights = []; saveInsights(); renderInsights(); insMsg("気づきレポートを消しました。"); return; }
+  const b = e.target.closest("[data-v]"), box = b?.closest(".hyp");
+  if (!box) return;
+  const h = insights.find((r) => r.id === box.dataset.r)?.hyps.find((x) => x.id === box.dataset.h);
+  if (!h) return;
+  h.v = h.v === b.dataset.v ? undefined : b.dataset.v;
+  saveInsights(); renderInsights();
+  insMsg(h.v === "yes" ? "ふだんの返事で、そっと活かします。" : h.v === "no" ? "この見立ては、今後のレポートで繰り返しません。" : "");
+});
+$("insBtn").addEventListener("click", () => runInsight(false));
+$("insAuto").checked = ls.get("manabu.insAuto", true);
+$("insAuto").addEventListener("change", (e) => ls.set("manabu.insAuto", e.target.checked));
+$("insDeep").checked = !!ls.get("manabu.insDeep", false);
+$("insDeep").addEventListener("change", (e) => ls.set("manabu.insDeep", e.target.checked));
+// 週に1回、充電中で、新しい会話が十分たまっていて、AIが空いているときだけ自動で作る
+async function maybeAutoInsight() {
+  if (!ls.get("manabu.insAuto", true) || !engine || busy || insRunning) return;
+  if (Date.now() - ls.get("manabu.insAt", 0) < 7 * 86400e3) return;
+  if (tlog.filter((x) => x.u).length - ls.get("manabu.insN", 0) < INS_MIN) return;
+  try { const bt = await navigator.getBattery?.(); if (!bt?.charging) return; } catch { return; }
+  runInsight(true);
+}
+renderInsights();
+
 /* ---------- 仮のAI（?mock で画面確認用） ---------- */
 function mockEngine() {
   return {
@@ -1274,6 +1469,12 @@ function mockEngine() {
     chat: { completions: { create: async (req) => {
       if (req.response_format) {
         const sc = JSON.parse(req.response_format.schema), pr = sc.properties || {}, last = req.messages.at(-1).content;
+        const lines = (req.messages[0].content.match(/^\[[^\]]+\] (.+)$/gm) || []).map((l) => l.replace(/^\[[^\]]+\] /, ""));
+        if (pr.patterns) return { choices: [{ message: { content: JSON.stringify({ patterns: [{ 見立て: "仕事の話に何度も戻ってくる", 引用: [lines[0] || ""] }, { 見立て: "夜に迷いが増える", 引用: [lines[1] || ""] }] }) } }] };
+        if (pr.items) { const key = Object.keys(pr.items.items.properties).find((k) => k !== "n"); return { choices: [{ message: { content: JSON.stringify({ items: [{ n: 1, [key]: "（仮）" + key }, { n: 2, [key]: "（仮）" + key }] }) } }] }; }
+        if (pr.hyps) return { choices: [{ message: { content: JSON.stringify({ hyps: [
+          { title: "仕事のことが頭から離れないのかもしれない", body: "（仮）説明", quotes: [lines[0] || "", "存在しない発言です"], conf: "中", question: "（仮）質問" },
+          { title: "作り話の仮説", body: "引用が実在しない", quotes: ["どこにもない文章"], conf: "高", question: "？" } ] }) } }] };
         if (pr.選択肢) return { choices: [{ message: { content: JSON.stringify({ 論点: "転職するかどうか", 選択肢: ["転職する", "今の会社に残る"], 前提: ["今の不満が一時的か"], 確認したいこと: "" }) } }] };
         if (pr.立場) return { choices: [{ message: { content: JSON.stringify({ 立場: /③リスク/.test(last) ? "今の会社に残る" : "転職する", 確信度: "中", 根拠: "（仮）根拠です", 前提: "（仮）前提です" }) } }] };
         if (pr.evals) return { choices: [{ message: { content: JSON.stringify({ evals: pr.evals.items.properties.role.enum.map((r, i) => ({ role: r, score: 3 + (i % 3), lesson: "（仮）具体例を入れる" })) }) } }] };
