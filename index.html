@@ -79,6 +79,17 @@
       <div class="row"><button class="ghost" id="tlogClear" type="button">学習用の記録を消す</button></div>
       <p class="hint" id="tlogMsg"></p>
 
+      <h2>相談チーム（Meson）</h2>
+      <p class="hint">会話画面の「相談」ボタンで切り替えます。「Meson」にすると、迷いごとや相談のときだけ、②構造・前提 ③リスク・反証 ④実行手順 ⑤代替案 の担当が考え、⑥意思決定がまとめて返事をします。返事のあと、⑦品質評価が各担当を採点し、次回への反省メモを残します。</p>
+      <div id="mesonBBox">
+        <label class="field">③リスク・反証と⑤代替案を担当するAI
+          <select id="mesonB"></select></label>
+        <p class="hint">別のAIにすると、違う頭どうしで考えるので見落としが減ります。そのかわり、AIの入れ替えで1回の相談に1〜2分ほど長くかかります。選べるのは、この端末にダウンロード済みのAIだけです。</p>
+      </div>
+      <p class="hint" id="modeStats"></p>
+      <div class="row"><button class="ghost" id="mesonReset" type="button">担当ごとの反省メモを消す</button></div>
+      <p class="hint" id="mesonMsg"></p>
+
       <h2>AI本体</h2>
       <p class="hint" id="modelNow">まだ読み込んでいません。</p>
       <p class="hint" id="gpuLimitNote" hidden></p>

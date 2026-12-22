@@ -130,9 +130,9 @@ function syncTlog() {
     const t = tlog.find((x) => x.id === m.tid);
     if (t && t.fb !== m.fb) { t.fb = m.fb; changed = true; }
   }
-  if (changed) saveTlog();
+  if (changed) { saveTlog(); tlogUI(); }
 }
-const saveChat = () => { syncTlog(); ls.set("manabu.chat.v1", msgs.slice(NB ? -400 : -80).map((m) => ({ role: m.role, content: m.content, learned: m.learned, team: m.team, fb: m.fb, sum: m.sum, tid: m.tid, fbAuto: m.fbAuto || undefined, fbNote: m.fbAuto ? m.fbNote : undefined, fbRule: m.fbRule || undefined, fbOpp: m.fbOpp || undefined }))); };
+const saveChat = () => { syncTlog(); ls.set("manabu.chat.v1", msgs.slice(NB ? -400 : -80).map((m) => ({ role: m.role, content: m.content, learned: m.learned, team: m.team, meson: m.meson, mesonAsk: m.mesonAsk, fb: m.fb, sum: m.sum, tid: m.tid, fbAuto: m.fbAuto || undefined, fbNote: m.fbAuto ? m.fbNote : undefined, fbRule: m.fbRule || undefined, fbOpp: m.fbOpp || undefined }))); };
 const modelOf = (base) => MODELS.find((m) => m.base === base) || MODELS[0];
 // 安定モード（32ビット）がオンなら、16ビットに対応したGPUでも32ビット版を使う
 const useF16 = () => f16 && !ls.get("manabu.f32", false);
@@ -251,6 +251,7 @@ function renderChat() {
   let h = `<div class="msg assistant">${esc(GREET)}</div>`;
   msgs.forEach((m, i) => {
     h += `<div class="msg ${m.role}" data-i="${i}">${esc(m.content || m.stage || "考えています…")}</div>`;
+    if (m.meson && m.content) h += mesonLogHTML(m.meson);
     if (m.team && m.content) h += `<details class="team"><summary>チームで相談しました${m.team.ok ? "（見直し：問題なし）" : ""}</summary><p><b>下書き役</b>${esc(m.team.draft)}</p><p><b>見直し役</b>${esc(m.team.review)}</p></details>`;
     if (m.learned?.length) h += `<div class="learned">${m.learned.map((k) => `<span class="dot" style="background:${LK[k]?.c || "var(--mute)"}"></span>`).join("")}${m.learned.length}件を学びました</div>`;
     if (m.learning) h += `<div class="learned">${m.learning === "mem" ? "思い出を整理中…" : "学習中…"}</div>`;
@@ -337,7 +338,7 @@ async function loadModel(base) {
     loadedId = id;
     ls.set("manabu.model", m.base);
     ls.set("manabu.ready", m.base);
-    setState(`${m.name}で動作中`, true);
+    setState(`${m.name}で動作中`, true); if (NATIVE) mesonBUI();
     $("modelNow").textContent = `いまは「${m.name}」（${id}）を使っています。`;
   } catch (e) {
     await dropEngine();
@@ -710,6 +711,189 @@ function buildMessages(sysText, hist, m) {
   h[0].content = sysText + "\n\n" + h[0].content; // system を使えないAIは最初の発言に含める
   return h;
 }
+/* ---------- Meson（原子モデル中間子的接続構造）スマホ版 ----------
+   ① 入出力と配送（このコード。自分では答えない）
+   ② 構造・前提  ③ リスク・反証  ④ 実行手順  ⑤ 代替案  … 対等な担当。メモは原文のまま届ける
+   ⑥ 意思決定（上位ではない。根拠の強さでまとめて、相手への返事を書く）
+   ⑦ 品質評価（返事のあとに裏で行い、結果は各担当の「反省メモ」として本人にだけ返す）
+   ⑧ ログ（返事の下の「相談の中身」）
+   スマホで速く回すための工夫：
+   - 前置き（指示・学んだこと・会話・相談）を全担当で同じにし、担当の指示は最後に付ける → AIが前置きを覚えていて、2人目以降はすぐ考え始められる
+   - メモは決まった形（立場・確信度・根拠・前提）で書かせ、意見のぶつかりは機械的に見つける
+   - ②が選択肢を出し、③④⑤はその中から立場を選ぶ。ぶつかった担当だけが2回目（R2）を書く
+   - 別のAIを使うときも、同じAIの担当をまとめて回し、入れ替えは最大2回 */
+const MROLES = {
+  s: { n: "②構造・前提", d: "相談の論点を整理し、選択肢と、結論を左右する前提を見つける担当" },
+  r: { n: "③リスク・反証", d: "穴・危険・反対意見を探す担当。楽観的な見方をうのみにせず、うまくいかない場合を考える" },
+  e: { n: "④実行手順", d: "実際にどう進めるか、最初の一歩と現実的な手順を考える担当" },
+  a: { n: "⑤代替案", d: "ほかのやり方や、見落としている選択肢を探す担当。前提そのものを疑ってもよい" },
+};
+const MESON_RE = /迷|悩|どうしたら|どうすれば|どうしよう|どっち|どちら|べき|決め|選ぶ|選べ|相談|比較|アドバイス|すべきか|した方がいい|したほうがいい|やめ(る|よう|た方)|続ける|転職|引っ越|買うか|買おう|始めるか|ありかな|いいかな/;
+function needMeson(t) { return t.length >= 6 && (MESON_RE.test(t) || t.length >= 150); }
+function parseJSON(t) {
+  t = stripThink(t || "");
+  try { return JSON.parse(t); } catch {}
+  const a = t.indexOf("{"), b = t.lastIndexOf("}");
+  if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch {} }
+  return null;
+}
+async function completeJSON(m, messages, schema, temperature, max_tokens) {
+  const r = await engine.chat.completions.create(reqExtra(m, { messages, response_format: { type: "json_object", schema: JSON.stringify(schema) }, temperature, max_tokens }));
+  return parseJSON(r.choices?.[0]?.message?.content || "");
+}
+// 前置きを全担当で共通にし、担当ごとの指示を最後の発言の後ろにだけ足す
+function withSuffix(base, suffix) {
+  const out = base.map((x) => ({ ...x }));
+  out[out.length - 1].content += "\n\n---\n" + suffix;
+  return out;
+}
+const lessonsOf = (k) => (ls.get("manabu.meson.lessons", {})[k] || []);
+function roleSuffix(k, body) {
+  const L = lessonsOf(k);
+  return `（ここからは相談チームの内部作業です。相手への返事は書きません）
+あなたは「${MROLES[k].n}」の担当です。${MROLES[k].d}。
+${L.length ? `この担当の反省メモ（前回までの評価から）：\n${L.map((x) => "- " + x).join("\n")}\n` : ""}${body}`;
+}
+const cardText = (c) => c ? ["立場", "結論", "確信度", "根拠", "前提"].filter((k) => c[k]).map((k) => `${k}：${c[k]}`).join("\n") : "（メモを書けませんでした）";
+function cardSchema(opts) {
+  const p = { 確信度: { type: "string", enum: ["高", "中", "低"] }, 根拠: { type: "string" }, 前提: { type: "string" } };
+  return opts.length >= 2
+    ? { type: "object", properties: { 立場: { type: "string", enum: [...opts, "どれでもない"] }, ...p }, required: ["立場", "確信度", "根拠", "前提"] }
+    : { type: "object", properties: { 結論: { type: "string" }, ...p }, required: ["結論", "確信度", "根拠", "前提"] };
+}
+// ネイティブ版で、別のAIに入れ替える（同じなら何もしない）
+async function useServer(id) {
+  if (!NATIVE) return false;
+  const s0 = nstat().server;
+  if (s0.id === id && s0.state === "ready") return true;
+  if (!ManabuNative.hasModel(id)) return false;
+  ManabuNative.start(id);
+  for (let t = 0; t < 600; t++) {
+    await sleep(500);
+    const s = nstat().server;
+    if (s.state === "ready" && s.id === id) return true;
+    if (s.state === "error") return false;
+  }
+  return false;
+}
+function mesonPartner(m) {
+  const id = ls.get("manabu.mesonB", "");
+  return NATIVE && id && id !== m.base && MODELS.some((x) => x.base === id) && ManabuNative.hasModel(id) ? id : "";
+}
+async function mesonRun(m, sys, text, stage) {
+  const base = buildMessages(sys, history(), m);
+  const B = mesonPartner(m);
+  const nameOf = (id) => MODELS.find((x) => x.base === id)?.name || id;
+  const log = { models: { A: m.name, B: B ? nameOf(B) : "" }, cards: {}, r2: {}, at: Date.now() };
+  const t0 = Date.now();
+  // ② 構造・前提：論点と選択肢を出す（これを基に、ほかの担当が立場を選ぶ）
+  stage("②構造・前提が論点を整理しています…");
+  const s2 = await completeJSON(m, withSuffix(base, roleSuffix("s", `相手の最後の発言について、次をJSONで書いてください。
+- 論点：何を決めたい・解決したいのか（1文）
+- 選択肢：考えられる選び方を2〜3個（短い名詞句。決める話でなければ空の配列）
+- 前提：結論を左右するのに、まだ分からない・確かめるべき点（0〜2個）
+- 確認したいこと：相手に聞かないと考えようがない大事な点があれば1つだけ質問文で。なければ空文字`)),
+    { type: "object", properties: { 論点: { type: "string" }, 選択肢: { type: "array", items: { type: "string" }, maxItems: 3 }, 前提: { type: "array", items: { type: "string" }, maxItems: 2 }, 確認したいこと: { type: "string" } }, required: ["論点", "選択肢", "前提", "確認したいこと"] },
+    0.3, 260) || {};
+  const opts = [...new Set((Array.isArray(s2.選択肢) ? s2.選択肢 : []).map((x) => String(x).trim().slice(0, 30)).filter(Boolean))].slice(0, 3);
+  log.issue = String(s2.論点 || "").slice(0, 200);
+  log.options = opts;
+  log.premises = (Array.isArray(s2.前提) ? s2.前提 : []).map((x) => String(x).slice(0, 120)).slice(0, 2);
+  log.cards.s = { text: `論点：${log.issue}\n選択肢：${opts.join("／") || "（決める話ではない）"}\n前提：${log.premises.join("／") || "なし"}`, model: m.name };
+  // 前提が分からないままでは考えようがないときは、推測せずに相手に1つだけ聞く（続けて聞き返さない）
+  const ask = String(s2.確認したいこと || "").trim();
+  const lastAsk = [...msgs].reverse().find((x) => x.role === "assistant" && x.content)?.mesonAsk;
+  if (ask && text.length < 60 && !lastAsk && /[？?]$/.test(ask)) return { ask: `考える前に、1つだけ教えてください。${ask}` };
+  // R1：③④⑤が、お互いを見ずに立場を選ぶ。同じAIの担当をまとめて回す
+  const schema = cardSchema(opts);
+  const head = `論点：${log.issue}\n${opts.length >= 2 ? `選択肢：${opts.join("／")}\n` : ""}`;
+  const r1Body = `${head}あなたの担当の視点だけで考え、メモをJSONで書いてください。${opts.length >= 2 ? "立場は選択肢から1つ選びます。" : "結論は1文で書きます。"}根拠と前提はそれぞれ1〜2文。自信がなければ確信度を低にします。`;
+  const card = async (k, body, model) => {
+    const c = await completeJSON(m, withSuffix(base, roleSuffix(k, body)), schema, 0.5, 220);
+    return { c, text: cardText(c), model };
+  };
+  const groupA = ["e"], groupB = B ? ["r", "a"] : [];
+  if (!B) groupA.push("r", "a");
+  for (const k of groupA) { stage(`${MROLES[k].n}が考えています…`); log.cards[k] = await card(k, r1Body, m.name); }
+  let swapped = false;
+  if (groupB.length) {
+    stage("相談相手のAIに入れ替えています…");
+    swapped = await useServer(B);
+    for (const k of groupB) { stage(`${MROLES[k].n}が考えています…`); log.cards[k] = await card(k, r1Body, swapped ? nameOf(B) : m.name); }
+  }
+  // 争点の検出：確信度が低くないメモの立場が2つ以上に分かれたら、その担当だけR2
+  const pos = ["r", "e", "a"].filter((k) => log.cards[k]?.c && log.cards[k].c.確信度 !== "低" && log.cards[k].c.立場);
+  const split = new Set(pos.map((k) => log.cards[k].c.立場)).size >= 2;
+  log.conflict = split;
+  if (split) {
+    const r2Body = (k) => {
+      const others = ["s", "r", "e", "a"].filter((x) => x !== k).map((x) => log.cards[x]?.text).filter(Boolean).sort(() => Math.random() - 0.5);
+      return `${head}ほかの担当のメモです（誰のメモかは伏せ、順番も入れ替えてあります。原文のまま）：
+${others.map((t, i) => `[メモ${i + 1}]\n${t}`).join("\n")}
+
+あなたの前回のメモ：
+${log.cards[k].text}
+
+これを読んだうえで、あなたの担当の視点で、もう一度メモをJSONで書いてください。意見を変えてもよいし、変えなくてもかまいません。変えるなら、その理由を根拠に書きます。`;
+    };
+    const ks = pos;
+    const onB = ks.filter((k) => swapped && groupB.includes(k)), onA = ks.filter((k) => !onB.includes(k));
+    for (const k of onB) { stage(`R2：${MROLES[k].n}が考え直しています…`); log.r2[k] = await card(k, r2Body(k), nameOf(B)); }
+    if (swapped) { stage("元のAIに戻しています…"); await useServer(m.base); swapped = false; }
+    for (const k of onA) { stage(`R2：${MROLES[k].n}が考え直しています…`); log.r2[k] = await card(k, r2Body(k), m.name); }
+  }
+  if (swapped) { stage("元のAIに戻しています…"); if (!(await useServer(m.base))) throw new Error("元のAIに戻せませんでした"); }
+  log.sec = Math.round((Date.now() - t0) / 1000);
+  // ⑥ 意思決定：多数決ではなく根拠の強さでまとめる。採らなかった有力な意見は1文だけ残す
+  const memo = ["s", "r", "e", "a"].map((k) => {
+    const last = log.r2[k] || log.cards[k];
+    return last ? `[${MROLES[k].n}]\n${last.text}` : "";
+  }).filter(Boolean).join("\n\n");
+  const finalMsgs = withSuffix(base, `（ここからは、あなただけが読む相談メモです。相手には見えません）
+${memo}
+
+あなたは「⑥意思決定」の担当として、相手への返事を書きます。
+- 多数決ではなく、根拠の強さと前提の確かさで判断する
+- 結論をはっきり伝え、理由と、最初の一歩を短く添える
+- 前提がまだ分からない点があれば、それ次第で答えが変わることを一言添える
+- 採らなかった有力な意見があれば、最後に「別の考え方：」で1文だけ添える
+- メモや担当の存在には触れない。相手の話し方の希望を守る`);
+  return { meson: log, finalMsgs };
+}
+// ⑦ 品質評価：返事のあとに裏で行う。結果は担当ごとの反省メモとして、その担当にだけ渡す
+async function mesonReview(m, text, ai) {
+  const log = ai.meson;
+  ai.learning = "mem"; renderChat();
+  const roles = ["s", "r", "e", "a"].filter((k) => log.cards[k]);
+  const body = roles.map((k) => `[${k}：${MROLES[k].n}]\n${(log.r2[k] || log.cards[k]).text}`).join("\n\n");
+  const out = await completeJSON(m, [{ role: "user", content: `あなたは相談チームの品質評価の担当です。次の相談に対する各担当のメモを、それぞれ独立に評価してください。
+- score：相談への役立ち方（1〜5。根拠がない・的外れ・ほかと同じことの繰り返しは低く）
+- lesson：その担当が次に同じ役をするときの改善点を1文で（例：「根拠に具体例を入れる」）
+
+# 相談
+${text.slice(0, 800)}
+
+# 各担当のメモ
+${body}` }], { type: "object", properties: { evals: { type: "array", items: { type: "object", properties: { role: { type: "string", enum: roles }, score: { type: "integer", minimum: 1, maximum: 5 }, lesson: { type: "string" } }, required: ["role", "score", "lesson"] } } }, required: ["evals"] }, 0.2, 400);
+  const evals = (Array.isArray(out?.evals) ? out.evals : []).filter((e) => MROLES[e?.role]);
+  if (!evals.length) return;
+  const L = ls.get("manabu.meson.lessons", {});
+  for (const e of evals) {
+    const lesson = String(e.lesson || "").trim().slice(0, 80);
+    if (lesson) L[e.role] = [...(L[e.role] || []).filter((x) => x !== lesson), lesson].slice(-3);
+  }
+  ls.set("manabu.meson.lessons", L);
+  log.evals = evals.map((e) => ({ role: e.role, score: Math.max(1, Math.min(5, Number(e.score) || 3)), lesson: String(e.lesson || "").slice(0, 80) }));
+  // 決めたことを思い出に残す（⑧）
+  episodes.push({ id: newId(), at: Date.now(), text: `相談「${text.slice(0, 50)}」について、AIの相談チームで考えて「${ai.content.replace(/\s+/g, " ").slice(0, 90)}」と答えた。` });
+  saveEpisodes(); renderMemories(); saveChat();
+}
+function mesonLogHTML(l) {
+  const card = (k, c, r2) => c ? `<p><b>${esc(MROLES[k].n)}${r2 ? "（R2）" : ""}<small>${esc(c.model || "")}</small></b>${esc(c.text)}</p>` : "";
+  const ev = l.evals?.length ? `<p><b>⑦品質評価</b>${esc(l.evals.map((e) => `${MROLES[e.role]?.n}：${"★".repeat(e.score)}${"☆".repeat(5 - e.score)} ${e.lesson}`).join("\n"))}</p>` : "";
+  return `<details class="team"><summary>Mesonで相談しました（${l.conflict ? "意見が分かれたのでR2あり" : "R2なし"}・${l.sec ?? "?"}秒）</summary>${["s", "e", "r", "a"].map((k) => card(k, l.cards[k])).join("")}${["e", "r", "a"].map((k) => card(k, l.r2[k], true)).join("")}${ev}</details>`;
+}
+
 async function completeText(m, messages, temperature, max_tokens) {
   const r = await engine.chat.completions.create(reqExtra(m, { messages, temperature, max_tokens }));
   return stripThink(r.choices?.[0]?.message?.content || "").trim();
@@ -750,7 +934,13 @@ ${factsText(30, text)}${(() => { const mt = memoryText(text); return mt ? `\n\n#
   try {
     // 相談モード：同じAIが「下書き役」「見直し役」「清書役」を順番に演じる
     let teamSys = "";
-    if (ls.get("manabu.team", false)) {
+    let finalMsgs = null;
+    const mode = teamMode();
+    if (mode === "meson" && needMeson(text)) {
+      const r = await mesonRun(m, sys, text, stage);
+      if (r.ask) { ai.content = r.ask; ai.mesonAsk = true; }
+      else { ai.meson = r.meson; finalMsgs = r.finalMsgs; stage("⑥意思決定がまとめています…"); }
+    } else if (mode === "team") {
       stage("下書き役が考えています…（1/3）");
       const draft = await completeText(m, buildMessages(sys, history(), m), 0.7, 600);
       stage("見直し役がチェックしています…（2/3）");
@@ -779,7 +969,7 @@ ${draft.slice(0, 2000)}` }], 0.2, 300);
       }
     }
     if (ai.content) throw { done: true }; // 下書きがそのまま使えるときは、清書を省く
-    const stream = await engine.chat.completions.create(reqExtra(m, { messages: buildMessages(sys + teamSys, history(), m), stream: true, temperature: ai.team ? 0.4 : 0.7, max_tokens: 600 }));
+    const stream = await engine.chat.completions.create(reqExtra(m, { messages: finalMsgs || buildMessages(sys + teamSys, history(), m), stream: true, temperature: ai.team || finalMsgs ? 0.4 : 0.7, max_tokens: 700 }));
     let raw = "";
     for await (const c of stream) {
       raw += c.choices?.[0]?.delta?.content || "";
@@ -810,7 +1000,7 @@ ${draft.slice(0, 2000)}` }], 0.2, 300);
   ai.stage = undefined;
   if (!$("pause").checked && ls.get("manabu.tlogOn", true)) {
     ai.tid = newId();
-    tlog.push({ id: ai.tid, at: Date.now(), model: m.base, u: text, a: ai.content });
+    tlog.push({ id: ai.tid, at: Date.now(), model: m.base, u: text, a: ai.content, mode: ai.meson ? "meson" : ai.team ? "team" : "single" });
     saveTlog(); tlogUI();
   }
   saveChat();
@@ -819,6 +1009,7 @@ ${draft.slice(0, 2000)}` }], 0.2, 300);
   ai.learning = true;
   renderChat();
   try { await learn(text, prevAI, ai, m, autoDone ? -1 : prevIdx); } catch {}
+  if (ai.meson) { try { await mesonReview(m, text, ai); } catch {} }
   ai.learning = "mem";
   if (msgs.filter((x) => (x.role === "user" || x.role === "assistant") && x.content && !x.sum).length >= 8) renderChat();
   try { await summarize(m); } catch {}
@@ -918,18 +1109,32 @@ $("autofb").checked = ls.get("manabu.autofb", true);
 function tlogUI() {
   const up = tlog.filter((x) => x.fb === "up").length, down = tlog.filter((x) => x.fb === "down").length;
   $("tlogInfo").textContent = `いま${tlog.length}往復（👍${up}・👎${down}）。最大5000往復まで残します。`;
+  // 相談のしかたごとの成績（時間をかけた分、本当に良くなっているか）
+  const rate = (md) => { const l = tlog.filter((x) => (x.mode || "single") === md && x.fb); return l.length ? `${Math.round(100 * l.filter((x) => x.fb === "up").length / l.length)}%（${l.length}件）` : "まだなし"; };
+  $("modeStats").textContent = `👍の割合　1人：${rate("single")}　3役チーム：${rate("team")}　Meson：${rate("meson")}`;
 }
+function mesonBUI() {
+  if (!NATIVE) { $("mesonBBox").hidden = true; return; }
+  const cur = ls.get("manabu.mesonB", "");
+  $("mesonB").innerHTML = `<option value="">同じAI（入れ替えなし・速い）</option>` + MODELS.filter((x) => ManabuNative.hasModel(x.base)).map((x) => `<option value="${esc(x.base)}"${x.base === cur ? " selected" : ""}>${esc(x.name)}</option>`).join("");
+}
+$("mesonB").addEventListener("change", (e) => ls.set("manabu.mesonB", e.target.value));
+mesonBUI();
+$("mesonReset").addEventListener("click", () => { ls.set("manabu.meson.lessons", {}); $("mesonMsg").textContent = "担当ごとの反省メモを消しました。"; });
 $("tlogOn").checked = ls.get("manabu.tlogOn", true);
 $("tlogOn").addEventListener("change", (e) => ls.set("manabu.tlogOn", e.target.checked));
 $("tlogClear").addEventListener("click", () => { tlog = []; saveTlog(); tlogUI(); $("tlogMsg").textContent = "学習用の会話記録を消しました。"; });
 tlogUI();
 $("autofb").addEventListener("change", (e) => ls.set("manabu.autofb", e.target.checked));
+// 相談のしかた：off（1人で答える）→ team（3役チーム）→ meson（必要なときだけMeson）
+function teamMode() { const v = ls.get("manabu.team", false); return v === true ? "team" : v === "team" || v === "meson" ? v : "off"; }
+const TEAM_LABEL = { off: "相談：なし", team: "相談：3役チーム", meson: "相談：Meson（迷いごとのときだけ）" };
 function teamUI() {
-  const on = !!ls.get("manabu.team", false);
-  $("teamToggle").textContent = on ? "相談モード：オン（時間がかかります）" : "相談モード：オフ";
-  $("teamToggle").setAttribute("aria-pressed", String(on));
+  const md = teamMode();
+  $("teamToggle").textContent = TEAM_LABEL[md];
+  $("teamToggle").setAttribute("aria-pressed", String(md !== "off"));
 }
-$("teamToggle").addEventListener("click", () => { ls.set("manabu.team", !ls.get("manabu.team", false)); teamUI(); });
+$("teamToggle").addEventListener("click", () => { const md = teamMode(); ls.set("manabu.team", md === "off" ? "team" : md === "team" ? "meson" : "off"); teamUI(); });
 teamUI();
 $("learnToggle").addEventListener("click", () => { $("pause").checked = !$("pause").checked; ls.set("manabu.paused", $("pause").checked); learnUI(); });
 $("clearChat").addEventListener("click", () => { msgs = []; saveChat(); renderChat(); $("ioMsg").textContent = "会話の履歴を消しました。学んだことは残っています。"; });
@@ -1068,6 +1273,10 @@ function mockEngine() {
     unload: async () => {},
     chat: { completions: { create: async (req) => {
       if (req.response_format) {
+        const sc = JSON.parse(req.response_format.schema), pr = sc.properties || {}, last = req.messages.at(-1).content;
+        if (pr.選択肢) return { choices: [{ message: { content: JSON.stringify({ 論点: "転職するかどうか", 選択肢: ["転職する", "今の会社に残る"], 前提: ["今の不満が一時的か"], 確認したいこと: "" }) } }] };
+        if (pr.立場) return { choices: [{ message: { content: JSON.stringify({ 立場: /③リスク/.test(last) ? "今の会社に残る" : "転職する", 確信度: "中", 根拠: "（仮）根拠です", 前提: "（仮）前提です" }) } }] };
+        if (pr.evals) return { choices: [{ message: { content: JSON.stringify({ evals: pr.evals.items.properties.role.enum.map((r, i) => ({ role: r, score: 3 + (i % 3), lesson: "（仮）具体例を入れる" })) }) } }] };
         const u = req.messages[0].content.split("ユーザーの発言: ").pop();
         const f = /猫/.test(u) ? [{ line: "likes", text: "猫が好き", short: "猫好き" }] : /エンジニア|仕事/.test(u) ? [{ line: "work", text: "エンジニアとして働いている", short: "エンジニア" }] : [];
         return { choices: [{ message: { content: JSON.stringify({ facts: f }) } }] };
