@@ -132,7 +132,7 @@ function syncTlog() {
   }
   if (changed) saveTlog();
 }
-const saveChat = () => { syncTlog(); ls.set("manabu.chat.v1", msgs.slice(NB ? -400 : -80).map((m) => ({ role: m.role, content: m.content, learned: m.learned, fb: m.fb, sum: m.sum, tid: m.tid, fbAuto: m.fbAuto || undefined, fbNote: m.fbAuto ? m.fbNote : undefined, fbRule: m.fbRule || undefined, fbOpp: m.fbOpp || undefined }))); };
+const saveChat = () => { syncTlog(); ls.set("manabu.chat.v1", msgs.slice(NB ? -400 : -80).map((m) => ({ role: m.role, content: m.content, learned: m.learned, team: m.team, fb: m.fb, sum: m.sum, tid: m.tid, fbAuto: m.fbAuto || undefined, fbNote: m.fbAuto ? m.fbNote : undefined, fbRule: m.fbRule || undefined, fbOpp: m.fbOpp || undefined }))); };
 const modelOf = (base) => MODELS.find((m) => m.base === base) || MODELS[0];
 // 安定モード（32ビット）がオンなら、16ビットに対応したGPUでも32ビット版を使う
 const useF16 = () => f16 && !ls.get("manabu.f32", false);
@@ -250,7 +250,8 @@ $("addform").addEventListener("submit", (e) => {
 function renderChat() {
   let h = `<div class="msg assistant">${esc(GREET)}</div>`;
   msgs.forEach((m, i) => {
-    h += `<div class="msg ${m.role}" data-i="${i}">${esc(m.content || "考えています…")}</div>`;
+    h += `<div class="msg ${m.role}" data-i="${i}">${esc(m.content || m.stage || "考えています…")}</div>`;
+    if (m.team && m.content) h += `<details class="team"><summary>チームで相談しました${m.team.ok ? "（見直し：問題なし）" : ""}</summary><p><b>下書き役</b>${esc(m.team.draft)}</p><p><b>見直し役</b>${esc(m.team.review)}</p></details>`;
     if (m.learned?.length) h += `<div class="learned">${m.learned.map((k) => `<span class="dot" style="background:${LK[k]?.c || "var(--mute)"}"></span>`).join("")}${m.learned.length}件を学びました</div>`;
     if (m.learning) h += `<div class="learned">${m.learning === "mem" ? "思い出を整理中…" : "学習中…"}</div>`;
     if (m.role === "assistant" && m.content && !(busy && i === msgs.length - 1)) {
@@ -709,6 +710,10 @@ function buildMessages(sysText, hist, m) {
   h[0].content = sysText + "\n\n" + h[0].content; // system を使えないAIは最初の発言に含める
   return h;
 }
+async function completeText(m, messages, temperature, max_tokens) {
+  const r = await engine.chat.completions.create(reqExtra(m, { messages, temperature, max_tokens }));
+  return stripThink(r.choices?.[0]?.message?.content || "").trim();
+}
 function reqExtra(m, req) { if (m.think) req.extra_body = { enable_thinking: false }; return req; }
 
 async function send(text) {
@@ -740,9 +745,41 @@ async function send(text) {
 # 相手について学んだこと
 ${factsText(30, text)}${(() => { const mt = memoryText(text); return mt ? `\n\n# 前に話したこと（思い出。関係があるときだけ触れる）\n${mt}` : ""; })()}${liked.length ? `\n\n# 相手が気に入った返事の例（口調や長さの参考に）\n${likedText()}` : ""}`;
   const node = () => $("log").querySelector(`.msg[data-i="${msgs.length - 1}"]`);
+  const stage = (t) => { ai.stage = t; const n = node(); if (n && !ai.content) n.textContent = t; };
   if (NATIVE) ManabuNative.busy(true);
   try {
-    const stream = await engine.chat.completions.create(reqExtra(m, { messages: buildMessages(sys, history(), m), stream: true, temperature: 0.7, max_tokens: 600 }));
+    // 相談モード：同じAIが「下書き役」「見直し役」「清書役」を順番に演じる
+    let teamSys = "";
+    if (ls.get("manabu.team", false)) {
+      stage("下書き役が考えています…（1/3）");
+      const draft = await completeText(m, buildMessages(sys, history(), m), 0.7, 600);
+      stage("見直し役がチェックしています…（2/3）");
+      const review = await completeText(m, [{ role: "user", content: `あなたは、AIの返事を見直す係です。次の「ユーザーの発言」に対する「返事の下書き」を読み、直すべき点を日本語の箇条書きで3つまで挙げてください。
+見る点：
+- 質問にきちんと答えているか、話がずれていないか
+- 間違った内容や、根拠のない決めつけがないか
+- 日本語が自然か（中国語の言い回しや不自然な漢字がないか）
+- 「相手について学んだこと」（特に話し方の希望）に合っているか
+直す点がなければ「問題なし」とだけ書いてください。指摘だけを出力し、返事を書き直さないでください。
+
+# 相手について学んだこと
+${factsText(20, text)}
+
+# ユーザーの発言
+${text.slice(0, 1500)}
+
+# 返事の下書き
+${draft.slice(0, 2000)}` }], 0.2, 300);
+      const ok = !review || /^[\s・\-*]*問題なし/.test(review);
+      ai.team = { draft, review: review || "問題なし", ok };
+      if (ok) ai.content = draft;
+      else {
+        stage("清書役がまとめています…（3/3）");
+        teamSys = `\n\n# チームの相談メモ（あなたの下書きと、見直し役の指摘。メモには触れず、指摘を直した最終的な返事だけを書く）\n## 下書き\n${draft}\n## 見直し役の指摘\n${review}`;
+      }
+    }
+    if (ai.content) throw { done: true }; // 下書きがそのまま使えるときは、清書を省く
+    const stream = await engine.chat.completions.create(reqExtra(m, { messages: buildMessages(sys + teamSys, history(), m), stream: true, temperature: ai.team ? 0.4 : 0.7, max_tokens: 600 }));
     let raw = "";
     for await (const c of stream) {
       raw += c.choices?.[0]?.delta?.content || "";
@@ -752,6 +789,7 @@ ${factsText(30, text)}${(() => { const mt = memoryText(text); return mt ? `\n\n#
     }
     ai.content = stripThink(raw).trim() || "（うまく返事ができませんでした）";
   } catch (e) {
+    if (!e?.done) {
     const msg = String(e?.message || e);
     ai.role = "note";
     busy = false;
@@ -767,7 +805,9 @@ ${factsText(30, text)}${(() => { const mt = memoryText(text); return mt ? `\n\n#
     if (NATIVE) ManabuNative.busy(false);
     ai.content = "返事を作れませんでした。もう一度送ってみてください。（" + msg.slice(0, 80) + "）";
     saveChat(); renderChat(); return;
+    }
   }
+  ai.stage = undefined;
   if (!$("pause").checked && ls.get("manabu.tlogOn", true)) {
     ai.tid = newId();
     tlog.push({ id: ai.tid, at: Date.now(), model: m.base, u: text, a: ai.content });
@@ -884,6 +924,13 @@ $("tlogOn").addEventListener("change", (e) => ls.set("manabu.tlogOn", e.target.c
 $("tlogClear").addEventListener("click", () => { tlog = []; saveTlog(); tlogUI(); $("tlogMsg").textContent = "学習用の会話記録を消しました。"; });
 tlogUI();
 $("autofb").addEventListener("change", (e) => ls.set("manabu.autofb", e.target.checked));
+function teamUI() {
+  const on = !!ls.get("manabu.team", false);
+  $("teamToggle").textContent = on ? "相談モード：オン（時間がかかります）" : "相談モード：オフ";
+  $("teamToggle").setAttribute("aria-pressed", String(on));
+}
+$("teamToggle").addEventListener("click", () => { ls.set("manabu.team", !ls.get("manabu.team", false)); teamUI(); });
+teamUI();
 $("learnToggle").addEventListener("click", () => { $("pause").checked = !$("pause").checked; ls.set("manabu.paused", $("pause").checked); learnUI(); });
 $("clearChat").addEventListener("click", () => { msgs = []; saveChat(); renderChat(); $("ioMsg").textContent = "会話の履歴を消しました。学んだことは残っています。"; });
 $("forget").addEventListener("click", () => { $("confirm").hidden = false; $("no").focus(); });

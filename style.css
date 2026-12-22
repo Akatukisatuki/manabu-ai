@@ -105,3 +105,10 @@ form.add input{flex:1 1 220px}
 .mems li.sum small{color:var(--ink);font-weight:600}
 .field{display:block;margin:10px 0 4px;font-size:14px}
 .field input{display:block;width:100%;margin-top:6px;padding:10px;border:1px solid var(--line,#ccc);border-radius:10px;font:inherit}
+.learnbar{gap:8px;flex-wrap:wrap}
+.lt.team{border-color:var(--rule)}.lt.team::before{background:var(--mute)}
+.lt.team[aria-pressed=true]{border-color:var(--ink);color:var(--ink)}.lt.team[aria-pressed=true]::before{background:var(--ink)}
+.team{margin:-2px 0 6px 4px;font-size:13px;color:var(--mute);max-width:85%}
+.team summary{cursor:pointer;min-height:32px;display:flex;align-items:center}
+.team p{margin:4px 0 8px;white-space:pre-wrap;background:var(--panel);border-radius:10px;padding:8px 10px}
+.team b{display:block;color:var(--ink);font-size:12px}
