@@ -19,7 +19,7 @@ fi
 export PATH="$HOME/.local/bin:$PATH"
 
 echo "== AI用の Python 環境を作ります（数分かかります）"
-uv venv --python 3.12 .venv
+[ -d .venv ] || uv venv --python 3.12 .venv
 # shellcheck disable=SC1091
 . .venv/bin/activate
 # RTX 50 シリーズ（Blackwell）は CUDA 12.8 以降の PyTorch が必要
